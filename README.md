@@ -1,5 +1,3 @@
-# chronicles
-Desktop RPG application based on D&amp;D 2024 with AI Dungeon Master
 # Chronicles
 
 Chronicles is a desktop role-playing game application based on D&D 2024, featuring an AI-powered Dungeon Master.
