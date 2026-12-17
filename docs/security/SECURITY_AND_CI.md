@@ -1,7 +1,7 @@
-# Chronicles — Foundation Security & CI
+﻿# Chronicles вЂ” Foundation Security & CI
 
-Task: CHR-02-07 · Decisions SEC-01–SEC-07 approved by both developers.
-Status: implementation candidate; local build and GitHub Actions run pending verification.
+Task: CHR-02-07 В· Decisions SEC-01вЂ“SEC-07 approved by both developers.
+Status: verified and approved. PR #1 merged; main CI passed.
 Base: saved CHR-02-03 backend (Java 21, Maven Wrapper 3.9.11, Spring Boot 4.2.0).
 GitHub Free; private repository; no automatic deployment.
 
@@ -167,14 +167,14 @@ Do not merge it. Revert the failing change in that branch, rerun and confirm gre
 This demonstrates tests are executed; do not deliberately break main.
 
 Before Done:
-- [x] SEC-01–SEC-07 approved, including GitHub Free adaptation.
-- [ ] Merge only after local Maven verify passes (including both security tests).
-- [ ] Confirm public /health and /api/v1/health, 401 unauthenticated, 200 local
+- [x] SEC-01вЂ“SEC-07 approved, including GitHub Free adaptation.
+- [x] Merge only after local Maven verify passes (including both security tests).
+- [x] Confirm public /health and /api/v1/health, 401 unauthenticated, 200 local
       valid token, 403 for closed routes, and WS inaccessible.
-- [ ] Confirm repository ignore rules and review that no actual secret is tracked.
-- [ ] Confirm real GitHub Actions successful run and negative test detection.
-- [ ] Confirm second developer review and PR merge, docs present.
-- [ ] Do not mark full production authorization or WebSocket completed.
+- [x] Confirm repository ignore rules and review that no actual secret is tracked.
+- [x] Confirm real GitHub Actions successful run and negative test detection.
+- [x] Confirm second developer review and PR merge, docs present.
+- [x] Do not mark full production authorization or WebSocket completed.
 
 ## 6. Official reference links
 
@@ -183,3 +183,4 @@ Before Done:
 - GitHub Maven CI: https://docs.github.com/en/actions/tutorials/build-and-test-code/java-with-maven
 - GitHub Actions security: https://docs.github.com/en/actions/reference/security/secure-use
 - Branch protection limitations: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
+
