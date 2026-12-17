@@ -1,12 +1,13 @@
 Chronicles — Application Architecture
 Parameter	Value
 Document	Chronicles Application Architecture
-Version	1.0
+Version	1.1
 Status	Approved
 Task	CHR-02-01
-Approval date	2026-12-15
+Approval date	2026-12-15 (AR-01–AR-12)
+Technical update	2026-12-17 (CHR-02-04, FE-01–FE-03)
 Approved by	Both project developers
-Remarks	None
+Remarks	Архитектурные решения AR-01–AR-12 сохранены; уточнена технология клиента.
 1. Purpose and scope
 Документ фиксирует утверждённую логическую архитектуру Chronicles — Windows Desktop RPG для одиночных и многопользовательских кампаний D&D 2024 с AI Dungeon Master. MVP рассчитан на 1–4 игроков. Архитектура основывается на утверждённых Concept v1.0, MVP Scope v1.0, D&D Rules, Game Scenario v1.0 и MVP Requirements & Development Plan v1.0 и не заменяет их функциональные требования.
 
@@ -28,10 +29,12 @@ AR-10	Campaign-first, PostgreSQL, транзакции, история знач�
 AR-11	Версионирование игровых правил D&D 2024, Strict D&D и Custom D&D, валидируемые Homebrew-определения.
 AR-12	Серверный контроль доступа, защита данных и секретов, согласованные контракты и параллельная разработка Frontend/Backend.
 Все решения AR-01–AR-12 утверждены обоими разработчиками 15.12.2026 без замечаний.
+
+Уточнение от 17.12.2026: оба разработчика утвердили FE-01–FE-03 (CHR-02-04): Godot Engine для нативного Windows-клиента, 2D-визуализация и логическая тактическая карта. Это техническая актуализация ранее утверждённых требований; версия Godot, язык скриптов, структура сцен, инструменты тестирования и упаковка выбираются в следующих задачах. Утверждение FE-01–FE-03 не подтверждает реализацию или тестирование клиента. Два физических Maven-модуля остаются без изменений; Godot является отдельным клиентским проектом, а не третьим Maven-модулем.
 3. System context
 ```mermaid
 flowchart TD
-    UI[Windows Desktop Clients: 1–4 players]
+    UI[Godot Windows Desktop Clients: 1–4 players]
     subgraph Backend[Chronicles Backend — single application]
         API[REST / WebSocket / Security]
         APP[Application Services]
@@ -51,10 +54,10 @@ flowchart TD
     AI --> REPO
     MEDIA <--> STORAGE[Local files / Object Storage]
 ```
-Backend развёртывается как единое приложение локально, на компьютере одного из разработчиков или в облачной инфраструктуре. Frontend не подключается напрямую к PostgreSQL и не обращается напрямую к AI Provider для изменения игрового состояния. Никакого отдельного сервера Game Engine и сетевого API между ядром и Application Layer не требуется.
+Godot-клиент — самостоятельное десктопное Windows-приложение (целевой формат поставки — EXE с необходимыми ресурсами), без обязательного браузера и реализации интерфейса на HTML/CSS/JavaScript. Godot взаимодействует с Spring Boot по REST API и WebSocket; локальный и удалённый Backend используют одинаковую модель ответственности. Backend развёртывается как единое приложение локально, на компьютере одного из разработчиков или в облачной инфраструктуре. Frontend не подключается напрямую к PostgreSQL и не обращается напрямую к AI Provider для изменения игрового состояния. Никакого отдельного сервера Game Engine и сетевого API между ядром и Application Layer не требуется.
 4. Architecture layers and physical modules
 Layer	Responsibility
-Presentation	Desktop UI, REST controllers, WebSocket handlers, преобразование DTO и приём запросов.
+Presentation	Godot Desktop UI (клиент), REST controllers, WebSocket handlers, преобразование DTO и приём запросов (сервер).
 Application	Сценарии использования, координация команд, авторизация на уровне кампании, получение и сохранение данных, управление транзакциями, вызовы ядра и интеграций.
 Domain	Игровые сущности, правила D&D, проверки, броски, переходы игрового состояния, доменные события.
 Infrastructure	Реализации репозиториев, JDBC, миграции, файловые и облачные адаптеры, AI-клиенты.
@@ -75,7 +78,7 @@ game-engine не зависит от server. Циклические зависи
 Application Service получает нужные сущности через интерфейс Repository. JDBC-реализация Repository читает данные из PostgreSQL и преобразует их в Java-объекты. Application передаёт необходимые объекты и контекст в Game Engine обычным вызовом Java-метода. Ядро проверяет действие и возвращает результат/изменённое состояние. Application сохраняет изменения через Repository в транзакции.
 ```mermaid
 sequenceDiagram
-    participant C as Desktop Client
+    participant C as Godot Desktop Client
     participant S as Application Service
     participant R as Repository / JDBC
     participant D as PostgreSQL
@@ -97,7 +100,7 @@ sequenceDiagram
 5. Functional modules
 Функциональные модули — логические границы ответственности, а не отдельные серверы или Maven-артефакты.
 ID	Module	Responsibility	Location
-01	Desktop Client	Главное меню, создание кампаний и персонажей, игровой UI, тактическая карта, анимации, музыка и звук	frontend
+01	Desktop Client	Godot Engine: главное меню, создание кампаний и персонажей, игровой UI, отображение 2D-сцен, портретов и подтверждённой тактической карты, анимации, музыка и звук	frontend
 02	API & Application	REST, WebSocket, DTO, команды, сценарии и координация	server
 03	Game Engine	Проверки, игровые правила, переходы состояния, доменные события	game-engine
 04	Rules & Homebrew	Версии правил, определения и валидация Homebrew	game-engine; хранение и управление — server
@@ -167,12 +170,12 @@ REST API	WebSocket
 ```mermaid
 flowchart TD
     subgraph L[Local deployment]
-        LC[Desktop Client] --> LS[Local Backend]
+        LC[Godot Windows Client] --> LS[Local Backend]
         LS --> LD[(Local storage / database)]
         LS --> LF[Local files]
     end
     subgraph O[Online deployment]
-        OC[Desktop Clients 1–4] --> OS[Remote Backend]
+        OC[Godot Windows Clients 1–4] --> OS[Remote Backend]
         OS --> OD[(PostgreSQL)]
         OS --> OF[Object Storage]
     end
@@ -200,7 +203,11 @@ Storage	Saves, Media Metadata
 Rules	Rulesets, Ruleset Versions, Homebrew Definitions
 Хранятся текущее состояние, история значимых событий и контрольные сохранения. Полный Event Sourcing не является обязательным для MVP. Связанные изменения выполняются атомарно. Сохранения должны позволять восстановить состояние, применённую версию правил, сюжет и AI-память. Миграции базы данных управляются Flyway; точная схема, ключи, индексы и стратегия резервного копирования утверждаются отдельно.
 
-Медиафайлы (изображения сцен, портреты, карты и аудио) хранятся в файловом или объектном хранилище, а их ссылки и метаданные — в базе данных. Анимации костей, воспроизведение музыки и звуков относятся к Frontend. Доступ к приватным медиа контролируется Backend. Конкретная генерация и форматы ресурсов определяются последующими задачами.
+Медиафайлы (изображения сцен, портреты, карты и аудио) хранятся в файловом или объектном хранилище, а их ссылки и метаданные — в базе данных. Анимации костей, воспроизведение музыки и звуков относятся к Frontend. Доступ к приватным медиа контролируется Backend. Конкретная генерация и форматы ресурсов определяются последующими задачами. Графика клиента — 2D: статические AI-сцены и портреты, допускаются визуальные эффекты с имитацией объёма (например, кубики и частицы). Полноценные трёхмерные модели персонажей и окружения не предусмотрены MVP.
+10.1. Logical tactical map
+Тактическая визуализация разделена на два представления: статическое изображение сцены и структурированную двумерную логическую карту (вид сверху). ИИ предлагает карту на основе описания/визуального контекста сцены: сетку, клетки и их проходимость, препятствия, укрытия и геометрию окружения. Backend проверяет и принимает допустимое представление карты; Game Engine рассчитывает перемещение, расстояния, допустимость целей и другие механические последствия. Godot отображает подтверждённую карту, позиции участников и разрешённые действия, но не является источником игровых расчётов. Визуальная иллюстрация не используется как источник коллизий или правил; попиксельное совпадение не гарантируется. Точные форматы, масштаб сетки, алгоритмы проверки и степень автоматизации определяются в следующих задачах.
+
+Логическое состояние карты, позиции и подтверждённая история действий принадлежат кампании. Медиаизображение и его метаданные хранятся отдельно от авторитетной логики. Форматы хранения и DTO согласуются при проектировании БД и API.
 11. Repository layout and development workflow
 Предлагаемая внутренняя структура для дальнейшей реализации утверждённых границ. Не является подтверждением существования всех папок и не предписывает переименовывать ранее созданные каталоги. Имена внутренних пакетов и файлы реализации уточняются позже.
 chronicles/
@@ -217,7 +224,7 @@ chronicles/
 │           ├── main/java/
 │           ├── main/resources/
 │           └── test/java/
-├── frontend/
+├── frontend/               # отдельный Godot-проект (реализация в CHR-02-05)
 ├── database/
 ├── assets/
 ├── docs/
@@ -236,7 +243,7 @@ chronicles/
 └── .gitignore
 game-engine: пакеты characters, combat, dice, magic, effects, inventory, rules, world и связанные доменные компоненты. server: API/controllers, application/services, persistence/repositories, multiplayer, ai, media, security, configuration. Конкретная иерархия пакетов является последующей технической детализацией.
 
-Frontend и Backend разрабатываются параллельно на согласованных API-контрактах. Frontend отвечает за UI/UX, игровые экраны, карту, эффекты, анимации, звук и клиентские интеграции; Backend — за ядро, игровые команды, данные, сохранения, серверные интеграции, безопасность и мультиплеер. Конкретные персональные назначения не фиксируются этим документом. Mock Data и API-заглушки разрешены в разработке и должны явно отличаться от полноценной реализации.
+Frontend (Godot) и Backend (Java/Spring Boot) разрабатываются параллельно на согласованных API-контрактах. Структура Godot-проекта и его настройки утверждаются отдельно; отсутствие запускаемой сцены на этапе CHR-02-04 не отменяет согласования выбранной технологии. Frontend отвечает за UI/UX, игровые экраны, карту, эффекты, анимации, звук и клиентские интеграции; Backend — за ядро, игровые команды, данные, сохранения, серверные интеграции, безопасность и мультиплеер. Конкретные персональные назначения не фиксируются этим документом. Mock Data и API-заглушки разрешены в разработке и должны явно отличаться от полноценной реализации.
 
 Приватный GitHub-репозиторий является источником актуального кода и документации. Используются отдельные ветки, Pull Requests, Code Review, согласованные изменения контрактов и GitHub Projects. Kanban ведётся отдельно от чатов тематических задач.
 12. Technology baseline
@@ -244,7 +251,10 @@ Area	Project baseline
 Language	Java 21
 Build	Maven
 Backend	Spring Boot
-Frontend	HTML, CSS, JavaScript
+Frontend / Desktop Engine	Godot Engine (утверждено CHR-02-04)
+Target platform	Windows Desktop (EXE)
+Client language	Определяется отдельно
+Client rendering	2D; отдельные эффекты с имитацией объёма
 Database	PostgreSQL; SQLite — optional
 Data access	JDBC / Spring JDBC
 Migrations	Flyway
@@ -256,7 +266,7 @@ Cloud	Oracle Cloud Infrastructure; self-hosted alternative
 Version control / CI	Git, GitHub, GitHub Projects, GitHub Actions
 Deployment	Docker if needed
 AI	Officially supported provider integrations
-Таблица отражает предварительный стек проекта и утверждённые архитектурные направления, а не отдельное окончательное голосование по каждой технологии или версии зависимости. Desktop Framework не выбран.
+Таблица отражает утверждённые архитектурные направления и предварительный стек остальных интеграций. Godot Engine выбран и утверждён в CHR-02-04; конкретная версия Godot, язык скриптов, экспортные настройки и упаковка Windows определяются отдельно. Выбор Godot не меняет независимость Game Engine и не требует менять Maven-модули.
 13. Security, reliability and testing
 Risk	Required architectural safeguard
 Подмена игровых параметров клиентом	Серверная проверка команд и расчёт ядром
@@ -275,7 +285,7 @@ Risk	Required architectural safeguard
 Этот документ не является отчётом о проведённых тестах. Реализация и программные тесты в CHR-02-01 не выполнялись.
 14. Open technical decisions
 Следующие вопросы не закрываются утверждением архитектуры:
-- Desktop Framework, установщик Windows и упаковка локального сервера.
+- Версия Godot Engine, язык скриптов, структура клиентского проекта, установщик Windows, экспорт и упаковка локального сервера.
 - Окончательные версии технологий и зависимостей.
 - ERD, SQL-схема, репозитории, миграции и индексы.
 - Контракты REST и WebSocket, форматы DTO, ошибок и событий.
@@ -302,7 +312,8 @@ Criterion	Status at document preparation
 Согласие обоих разработчиков получено	Complete
 Окончательный архитектурный документ подготовлен	Complete
 Документ размещён в приватном GitHub-репозитории	Pending confirmation
-Статус архитектуры: Approved. Статус задачи CHR-02-01: In Progress до подтверждения размещения документа в GitHub. После подтверждения всех критериев задача может быть закрыта как Done. Закрытие означает завершение проектирования, не реализацию приложения.
+Статус архитектуры: Approved. Решения AR-01–AR-12 утверждены; размещение конкретной редакции документа в приватном GitHub-репозитории подлежит подтверждению разработчиками. Проектирование архитектуры завершено; это не подтверждение реализации приложения. В рамках CHR-02-04 утверждены FE-01–FE-03; создание и проверка рабочего Godot-проекта относятся к дальнейшей задаче CHR-02-05.
 16. Revision history
 Version	Date	Change
 1.0	2026-12-15	Initial approved architecture; AR-01–AR-12; two initial Maven modules instead of six proposed in the draft.
+1.1	2026-12-17	Technical update after CHR-02-04: Godot Windows client, 2D rendering and logical tactical map, unchanged Backend architecture; previous decisions and approval record preserved.
