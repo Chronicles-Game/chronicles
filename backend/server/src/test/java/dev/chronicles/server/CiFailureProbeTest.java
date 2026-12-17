@@ -1,1 +1,0 @@
-package dev.chronicles.server; import org.junit.jupiter.api.Test; class CiFailureProbeTest { @Test void intentionalFailure() { org.junit.jupiter.api.Assertions.fail("Intentional CI failure probe"); } }
