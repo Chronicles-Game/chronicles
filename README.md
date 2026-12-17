@@ -1,35 +1,78 @@
 # Chronicles
 
-Chronicles is a desktop role-playing game application based on D&D 2024, featuring an AI-powered Dungeon Master.
+Chronicles — разрабатываемое десктопное RPG-приложение для Windows, предназначенное для одиночных и многопользовательских кампаний D&D 2024 с искусственным интеллектом в роли Dungeon Master.
 
-## Project Overview
+Проект создаётся двумя разработчиками. Текстовая и визуальная составляющие равноправны, авторитетное игровое состояние контролирует Backend, а игровые правила и механические расчёты выполняет независимый Game Engine.
 
-- Single-player and multiplayer campaigns
-- AI Dungeon Master
-- D&D 2024 rules engine
-- Character creation and progression
-- Combat, magic and inventory systems
-- Persistent campaign state
-- AI-generated game scenes
+## MVP
 
-## Technology Stack (Preliminary)
+- Одиночные кампании и совместная игра для 1–4 игроков.
+- D&D 2024 с учётом лицензирования; обязательная базовая планка — SRD 5.2.1.
+- Strict D&D и Custom D&D с валидируемыми Homebrew-правилами.
+- Один базовый мир и настраиваемые нелинейные AI-кампании.
+- Статические AI-сцены, портреты, 2D-тактическая карта, анимации костей, музыка и звуковые эффекты.
+- Создание, сохранение и продолжение кампаний.
+- Поддержка локального игрового состояния и сетевых функций; полноценный автономный офлайн-ИИ не гарантируется.
 
-- Java 21
-- Spring Boot
-- Maven
-- HTML, CSS, JavaScript
-- PostgreSQL
-- Oracle Cloud Infrastructure
-- GitHub
+## Технологический стек
 
-## Project Status
+| Компонент | Технология / решение |
+|---|---|
+| Desktop Client / Frontend | Godot Engine |
+| Платформа | Windows Desktop (EXE) |
+| Язык клиентской реализации | Определяется отдельно |
+| Графика | 2D; допустимы эффекты с имитацией объёма |
+| Backend | Java 21, Spring Boot |
+| Game Engine | Независимый Java-модуль |
+| Сборка Backend | Maven |
+| Основная база данных | PostgreSQL |
+| Дополнительное локальное хранение | SQLite при необходимости и согласовании |
+| Доступ к БД | JDBC / Spring JDBC |
+| Миграции БД | Flyway |
+| Коммуникация | REST API, WebSocket |
+| Документация API | OpenAPI / Swagger |
+| Безопасность | Spring Security |
+| Тестирование Backend | JUnit, Mockito |
+| Облако | Oracle Cloud Infrastructure (OCI); возможен локальный сервер |
+| Хранилище | OCI Object Storage / Block Volume; локальные файлы при необходимости |
+| Управление версиями | Git, приватный GitHub |
+| CI/CD | GitHub Actions |
+| Контейнеризация | Docker при необходимости |
+| AI | Официально поддерживаемые интеграции через заменяемый адаптер |
 
-Initial planning and preparation.
+Выбор Godot утверждён. Конкретная версия движка, язык скриптов и параметры экспорта будут согласованы отдельно. HTML-демонстрации — UX-прототипы, не реализация клиента.
 
-## Development
+## Архитектура
 
-All changes should be implemented in separate branches and reviewed through pull requests before merging into the main branch.
+Модульный монолит Backend с двумя физическими Maven-модулями:
 
-## Access
+- `backend/game-engine/` — чистая Java 21, игровые сущности, правила и расчёты; без зависимости от UI, БД, облака, Spring и конкретной модели AI.
+- `backend/server/` — Spring Boot, API, координация Game Engine, данные, транзакции, сохранения, мультиплеер, безопасность и AI-интеграции.
+- `frontend/` — отдельный Godot-проект. Клиент отображает подтверждённое состояние, отправляет игровые команды, воспроизводит графику и звук.
 
-Private repository for authorized project developers.
+Backend взаимодействует с клиентом по REST API и WebSocket. Godot не подключается напрямую к PostgreSQL и не определяет авторитетные результаты бросков, боя или иных игровых действий.
+
+ИИ предлагает повествование, события и действия. Игра валидирует изменения через Game Engine и Backend.
+
+### Визуализация
+
+ИИ генерирует статическую иллюстрацию сцены и предлагает двумерную логическую тактическую карту на основе контекста сцены. Backend проверяет карту, Game Engine рассчитывает допустимость действий, а Godot визуализирует подтверждённые позиции, сетку, препятствия и укрытия. Иллюстрация не заменяет логическую карту. Полноценные трёхмерные модели персонажей и окружения не входят в MVP.
+
+## Документация
+
+- [MVP Scope](docs/requirements/MVP_SCOPE.md)
+- [MVP Requirements & Development Plan](docs/requirements/MVP_REQUIREMENTS_AND_PLAN.md)
+- [Application Architecture](docs/architecture/APPLICATION_ARCHITECTURE.md)
+- [UI Structure](docs/design/UI_STRUCTURE.md)
+
+## Состояние проекта
+
+Требования, структура UX, базовая архитектура и выбор Godot согласованы. Создан начальный Maven-каркас Backend. Полноценный клиент Godot, интеграция клиент/сервер, игровые механики, сохранения, мультиплеер и AI Dungeon Master реализуются по дорожной карте. Утверждение документации не является подтверждением реализации или тестирования перечисленных возможностей.
+
+Инструкции запуска рабочего продукта, настройки окружения, версию Godot, команды сборки и процедуру экспорта необходимо дополнять по результатам соответствующих задач.
+
+## Совместная разработка
+
+Используются отдельные ветки, Pull Requests, Code Review, автоматические и ручные тесты. Существенные архитектурные решения, требования и изменения объёма MVP согласуются обоими разработчиками.
+
+Секреты, пароли и API-ключи запрещено хранить в репозитории. До публичного распространения проверяются права на игровые материалы, контент и графические ресурсы.
