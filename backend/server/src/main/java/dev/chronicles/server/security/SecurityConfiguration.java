@@ -64,7 +64,8 @@ class SecurityConfiguration {
                         .requestMatchers(request -> !"127.0.0.1".equals(request.getRemoteAddr())).denyAll()
                         .requestMatchers(HttpMethod.GET, "/health", "/api/v1/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/dev/security-check").hasRole("LOCAL_DEVELOPER")
-                        // Explicitly list allowed paths; future gameplay and WS stay closed.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/dev/ws").hasRole("LOCAL_DEVELOPER")
+                        // Gameplay WebSocket stays closed.
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> unauthorized(response))
