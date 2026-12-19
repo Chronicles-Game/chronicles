@@ -1,10 +1,10 @@
-# Chronicles — Character System (increment 1)
+# Chronicles — Character System (increments 1–2)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 1 — runtime and rule foundations |
+| Increment | 2 — versioned catalog and level-one selection preview |
 | Task status | In Progress — not complete |
 | Branch | feature/chr-03-03-character-system |
 | Date | 2026-12-20 |
@@ -35,7 +35,7 @@ values are mapped directly into authoritative restore inputs or resource grants.
 The application must resolve trusted rule/catalog IDs and revisions, authorize
 commands, validate timing, and handle transactions, replay and concurrency.
 
-## Implemented and verified in this increment
+## Increment 1 — runtime and rule foundations
 
 - `CharacterState`: runtime identity, ownership and XP threshold checks on
   restoration, controlled application of resolved damage, healing, explicit
@@ -93,7 +93,7 @@ commands, validate timing, and handle transactions, replay and concurrency.
 | CS-19 Custom Rules Integration | Resolved versioned XP/PB tables, dynamic skill/resource/option references; catalog admission and complete Homebrew validation pending |
 | CS-20 Character Sheet | Runtime snapshot foundation; full character view/projection pending |
 
-## Deliberate limits and next increment
+## Increment 1 — original limits
 
 This is a usable engine foundation, not a playable complete D&D character builder.
 The ruleset reference itself is not a validated catalog; the application must
@@ -115,7 +115,7 @@ and damage in this increment must only follow authorized resolved operations.
 Attribution and license must accompany release material; no protected commercial
 PHB text or assets are included.
 
-## Tests and application
+## Increment 1 — historical tests and application
 
 The prepared source was compiled with Java 21 using the installed jdk.compiler
 module (source/target 21). The independent checks share their implementation
@@ -149,3 +149,134 @@ This work includes material from the System Reference Document 5.2.1
 https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the
 Creative Commons Attribution 4.0 International License, available at
 https://creativecommons.org/licenses/by/4.0/legalcode.
+
+
+## Increment 2 — character definitions and selection preview
+
+This increment adds a typed, immutable, versioned character catalog, using the
+existing DefinitionRef and RuleSetRef rather than a new persistence model.
+It does not change CharacterState or its in-place HP, XP and resource operations.
+No playable CharacterState is created by the preview.
+
+### Strict D&D and Custom D&D
+
+| Concern | Strict D&D | Custom D&D |
+|---|---|---|
+| Available character definitions | Built-in SRD 5.2.1 selection metadata only | Baseline plus resolved, approved campaign definitions |
+| Identity and revision | Stable UUID and exact revision | Custom UUID and exact revision |
+| Background ability increases | Two different abilities (+2,+1) or three (+1,+1,+1), from the three allowed abilities, cap 20 | Explicit allowed abilities, patterns and starting-score cap in a custom background |
+| Class and subclass | SRD class metadata, subclass eligible at class level 3 | Defined hit die, class cap, subclass unlock level, skill options and multiclass ability requirements |
+| Species | SRD base size and speed | Explicit custom size options and base speed |
+| Skills and languages | Built-in definitions | Additional versioned definitions |
+| Total level and XP/PB | Existing approved Strict cap (at most 20) and SRD progression | Existing explicit custom XP/PB table when configured; no implicit extrapolation over 20 |
+
+The catalog admits typed data, not executable code or arbitrary expressions.
+A custom definition may represent a variant of an official class, background
+or species using a new identity. It cannot replace any built-in UUID in this
+increment, even with a higher revision. This is an additive catalog policy;
+a separate reviewed override/migration policy is needed if replacement of
+existing definitions is required. The engine distinguishes SRD and campaign
+content by resolved identity, not by names. Catalog definitions (including
+nested maps and sets) are immutable.
+
+`ApprovedCharacterContent` is a trusted input boundary, not an authorization
+token. The application must verify developer/DM/player permissions as applicable,
+persist approved content, associate one immutable approved set with the pinned
+ruleset version and campaign ID, and never deserialize a client or AI-supplied
+bundle as trusted content. `CharacterCatalog.resolve` rejects any custom bundle in
+Strict mode, mismatched campaign ID or complete RuleSetRef, duplicate logical IDs
+(including different revisions), unknown references, wrong referenced types,
+wrong feature categories and invalid subclass schedules. It does not authenticate
+caller identity or persist catalogs; those responsibilities remain in the server.
+
+Strict and Custom use the same creation code. Custom content uses only currently
+supported data fields; feature names alone cannot introduce new executable
+mechanics. The starting-score generation algorithms and origin language
+selection count are unchanged in both modes. Future changes to those policies
+need explicit supported rule types; no arbitrary user code is executed.
+
+### Catalog coverage
+
+- 12 classes, 12 SRD subclasses, 9 species, 4 backgrounds, 18 skills, 19 languages.
+- Classes: hit die size, class cap, subclass unlock, initial saving-throw
+  proficiencies, count and eligible initial class skill choices, ability-score
+  predicates for multiclassing (OR alternatives with AND within each), references
+  to named first-level class features only.
+- Subclasses: correct parent class and unlocking by class level, not total
+  character level. Typed feature schedules can be expressed and structurally
+  validated, but built-in subclass feature schedules are not yet populated.
+- Species: base size options, base walking speed in feet and named trait
+  references. Trait references include later-level traits and are NOT acquired
+  or executable effects. Creature types, lineage/ancestry choices, special
+  senses and trait effects are not executed by this increment.
+- Backgrounds: allowed ability increases, fixed skills, origin feat references.
+  Tool and equipment selections, equipment lists and actual feat behavior
+  remain pending.
+- Languages: Common plus two distinct selectable standard languages at
+  character creation. Rare/secret languages require a later authorized
+  feature or class grant. Custom standard languages may be explicit options.
+- Features: identity, name and category (class feature, subclass feature,
+  species trait or origin feat), plus declared references/schedules where
+  applicable. No effect is executed from a name. Full feature definitions,
+  choices, prerequisites and activation mechanics remain separate work.
+
+### CharacterCreation.preview
+
+`Draft` contains player choices, never arbitrary definitions: class, optional
+subclass, species/size, background, score-generation method and assigned scores,
+explicit background increases, class skill selections and two origin languages.
+The preview verifies catalog scope, exact IDs/revisions/types, subclass unlock,
+size, score-generation evidence using the existing AbilityGeneration, background
+ability policy, class skill count and permitted options, distinct skill choices
+and languages, and the resolved campaign progression. A custom class may
+require a subclass at level 1. It returns final background-adjusted abilities,
+**base** starting HP, proficiency bonus, base species speed, initial class
+saving-throw proficiencies, background/class skills, origin languages and
+declared feature references. A class skill choice cannot repeat a fixed
+background proficiency. Source-specific duplicate-grant replacement and
+additional species/feature skills are still pending.
+
+The result is deliberately a preview, not a finalized character sheet.
+For example a Human's additional skill and origin feat, an Elf's lineage,
+a Dwarf's Toughness HP increase, Rogue Expertise, Alert initiative, class
+spells and item/armor calculations are not applied to these base numbers.
+No preview is converted into CharacterState or persisted as a playable
+character. This prevents a partially implemented origin or class from being
+silently accepted as a fully validated Strict D&D hero.
+
+### Remaining work
+
+CS-03/04/05/11/13/16/19 now have catalog data and validation foundations.
+CS-01 has a level-one selection preview, not complete creation. CS-06/07 have
+initial skill/saving-throw and base statistics projections. CS-12 has the
+class-level/ability eligibility primitives, not full multiclassing. CS-08
+still requires controlled level-up, HP/hit-dice adjustments, class level
+tracking and grants, including explicit validated class progression above 20.
+CS-15 profile, CS-18 contextual modifier stacking and CS-20 complete sheet
+remain pending. The existing CHR-03-03 task remains In Progress.
+
+### Increment 2 verification and application
+
+Apply only after increment 1 is committed on feature/chr-03-03-character-system.
+New independent checks share their code with JUnit wrappers.
+Expected game-engine total: 62 tests (50 existing + CharacterCatalogTest 6 +
+CharacterCreationTest 6). The independent 62 checks can be compiled/run with
+Java 21 without external dependencies; Maven/JUnit and the full backend reactor
+must still be run in the private repository. No POM/dependency changes.
+
+From repository root (PowerShell):
+```powershell
+git status
+git apply --check "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_02.patch"
+git apply "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_02.patch"
+git diff --check
+cd backend
+.\mvnw.cmd -pl game-engine -am clean test
+.\mvnw.cmd clean verify
+cd ..
+git status --short
+```
+
+Do not merge or mark CHR-03-03 Done based only on this increment.
+See Rules source and attribution above. This catalog uses SRD 5.2.1
+Character Classes, Character Origins, Character Creation and Multiclassing.
