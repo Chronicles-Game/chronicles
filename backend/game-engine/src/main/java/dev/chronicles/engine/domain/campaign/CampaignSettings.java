@@ -1,0 +1,32 @@
+package dev.chronicles.engine.domain.campaign;
+
+import dev.chronicles.engine.domain.common.DefinitionRef;
+import dev.chronicles.engine.domain.rules.RuleMode;
+import dev.chronicles.engine.domain.rules.RuleSetRef;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Structural settings only. For custom progression, the referenced definition
+ * must be resolved and validated by the future rules service before play.
+ */
+public record CampaignSettings(RuleSetRef rules, int maxCharacterLevel,
+                               Optional<DefinitionRef> customProgression) {
+    public CampaignSettings {
+        Objects.requireNonNull(rules, "rules");
+        Objects.requireNonNull(customProgression, "customProgression");
+        if (maxCharacterLevel < 1) {
+            throw new IllegalArgumentException("Maximum character level must be positive");
+        }
+        if (rules.mode() == RuleMode.STRICT_DND) {
+            if (maxCharacterLevel > 20) {
+                throw new IllegalArgumentException("Strict D&D cannot exceed level 20");
+            }
+            if (customProgression.isPresent()) {
+                throw new IllegalArgumentException("Strict D&D cannot use custom progression");
+            }
+        } else if (maxCharacterLevel > 20 && customProgression.isEmpty()) {
+            throw new IllegalArgumentException("Custom progression definition required above level 20");
+        }
+    }
+}
