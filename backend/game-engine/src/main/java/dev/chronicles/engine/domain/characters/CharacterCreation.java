@@ -21,11 +21,32 @@ public final class CharacterCreation {
                         DefinitionRef species,Size size,DefinitionRef background,
                         AbilityMethod abilityMethod,AbilityScores baseAbilities,
                         Map<Ability,Integer> abilityIncreases,List<DefinitionRef> classSkills,
-                        List<DefinitionRef> additionalLanguages) {
+                        List<DefinitionRef> additionalLanguages, Optional<DefinitionRef> lineage,
+                        Optional<Ability> lineageSpellcastingAbility) {
+        public Draft(DefinitionRef characterClass,Optional<DefinitionRef> subclass,
+                     DefinitionRef species,Size size,DefinitionRef background,
+                     AbilityMethod abilityMethod,AbilityScores baseAbilities,
+                     Map<Ability,Integer> abilityIncreases,List<DefinitionRef> classSkills,
+                     List<DefinitionRef> additionalLanguages) {
+            this(characterClass,subclass,species,size,background,abilityMethod,baseAbilities,
+                    abilityIncreases,classSkills,additionalLanguages,Optional.empty(),Optional.empty());
+        }
+
+        public Draft(DefinitionRef characterClass,Optional<DefinitionRef> subclass,
+                     DefinitionRef species,Size size,DefinitionRef background,
+                     AbilityMethod abilityMethod,AbilityScores baseAbilities,
+                     Map<Ability,Integer> abilityIncreases,List<DefinitionRef> classSkills,
+                     List<DefinitionRef> additionalLanguages,Optional<DefinitionRef> lineage) {
+            this(characterClass,subclass,species,size,background,abilityMethod,baseAbilities,
+                    abilityIncreases,classSkills,additionalLanguages,lineage,Optional.empty());
+        }
+
         public Draft {
             Objects.requireNonNull(characterClass,"characterClass");
             Objects.requireNonNull(subclass,"subclass");
             Objects.requireNonNull(species,"species");
+            Objects.requireNonNull(lineage,"lineage");
+            Objects.requireNonNull(lineageSpellcastingAbility,"lineageSpellcastingAbility");
             Objects.requireNonNull(size,"size");
             Objects.requireNonNull(background,"background");
             Objects.requireNonNull(abilityMethod,"abilityMethod");
@@ -60,7 +81,15 @@ public final class CharacterCreation {
         BackgroundDefinition b = catalog.require(draft.background(),BackgroundDefinition.class);
 
         if (!s.sizes().contains(draft.size())) throw new IllegalArgumentException("Size not allowed for species");
+        Optional<LineageDefinition> lineage = catalog.validateLineage(s.ref(),draft.lineage());
+        Set<Ability> lineageAbilities = lineage.map(LineageDefinition::spellcastingAbilities).orElse(Set.of());
+        if (lineageAbilities.isEmpty() ? draft.lineageSpellcastingAbility().isPresent()
+                : draft.lineageSpellcastingAbility().isEmpty() || !lineageAbilities.contains(draft.lineageSpellcastingAbility().get())) {
+            throw new IllegalArgumentException("Missing or unavailable lineage spellcasting ability");
+        }
+        int startingSpeed = lineage.map(l -> l.speedOverrideFeet().orElse(s.baseSpeedFeet())).orElse(s.baseSpeedFeet());
         Set<DefinitionRef> features = new HashSet<>(s.traitRefs());
+        lineage.ifPresent(l -> features.addAll(l.declaredFeatureRefs()));
         features.addAll(c.declaredFeaturesByLevel().getOrDefault(1,Set.of()));
         features.addAll(b.originFeatRefs());
         if (draft.subclass().isPresent()) {
@@ -105,7 +134,7 @@ public final class CharacterCreation {
             }
         }
         int hp = Math.max(1,Math.addExact(c.hitDieSides(),CharacterStatistics.abilityModifier(abilities,Ability.CONSTITUTION)));
-        return new Preview(draft,abilities,hp,progressionRules.proficiencyBonus(1),s.baseSpeedFeet(),c.savingThrows(),
+        return new Preview(draft,abilities,hp,progressionRules.proficiencyBonus(1),startingSpeed,c.savingThrows(),
                 new SkillProficiencies(ranks),languages,features);
     }
 }

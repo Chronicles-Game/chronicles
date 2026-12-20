@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–2)
+# Chronicles — Character System (increments 1–3)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 2 — versioned catalog and level-one selection preview |
+| Increment | 3 — PHB 2024 catalog, lineages and class advancement planning |
+| Increment 3 base | fdc70dd (increment 2) |
 | Task status | In Progress — not complete |
 | Branch | feature/chr-03-03-character-system |
 | Date | 2026-12-20 |
@@ -280,3 +281,115 @@ git status --short
 Do not merge or mark CHR-03-03 Done based only on this increment.
 See Rules source and attribution above. This catalog uses SRD 5.2.1
 Character Classes, Character Origins, Character Creation and Multiclassing.
+
+## Increment 3 — original character reference catalog and advancement planning
+
+The previous increment descriptions and verification counts are historical.
+The implementation now supports two explicitly resolved official content
+profiles, independently of Strict/Custom rules:
+
+- `SRD_5_2_1`: preserves the original catalog and IDs.
+- `PHB_2024`: includes the SRD catalog plus additional 2024 reference metadata:
+  12 classes, 48 subclasses (four per class), 10 species, 16 backgrounds,
+  18 skills and 19 languages (including rare languages). No rulebook prose or
+  artwork is bundled. Named feature references are not implementations.
+- Strict mode accepts only the selected official catalog. Custom mode may
+  extend either profile with a trusted, campaign-scoped approved bundle.
+  Neither profile permits replacement of reserved official definition IDs.
+  Custom class levels and progression still require explicitly validated rules.
+  Official source and exact definition revision are kept distinct from custom
+  content.
+
+```java
+CharacterCatalog catalog = CharacterCatalog.resolve(
+    campaign, CharacterCatalog.OfficialProfile.PHB_2024, Optional.empty());
+```
+
+The original two-argument resolver defaults to SRD for compatibility.
+New full-content campaigns must explicitly resolve the PHB profile. The
+authoritative application/save layer must persist or otherwise pin that trusted
+profile for the campaign and rules revision; profile selection is not a
+player command or independently persisted field in this increment.
+
+### Lineages and creation preview
+
+The catalog contains 24 ancestry/lineage choices: 10 Dragonborn, 3 Elf,
+2 Gnome, 6 Goliath and 3 Tiefling. The draft validates selection against the
+chosen species (including custom species/lineages), rejects missing or
+irrelevant options and validates spellcasting ability choices where applicable.
+Wood Elf base speed is 35 feet; custom lineages may specify their own base
+speed. The preview retains the selection and declared lineage feature IDs.
+Actual spells, physical ancestry effects, resistances, senses and other
+feature mechanics are not applied. Aasimar and other species metadata
+likewise does not replace full species feature execution.
+
+### Class allocation and advancement
+
+`ClassLevels` represents the class allocation, not a history of character
+states: each class occurs once, with its current level and selected subclass.
+Initial class is preserved by entry order. Validation checks that the sum
+matches the trusted character level, class caps and subclass requirements.
+
+`ClassAdvancement.plan` checks trusted campaign ownership, current allocation,
+XP for the next total level, maximum level, current/new class multiclass
+ability prerequisites on entering a new class, exact definition references,
+and subclass selection at the target class level. It returns the proposed
+allocation, total-level proficiency bonus, target class hit-die size,
+fixed base HP increase (minimum 1, including Constitution modifier), and
+declared feature refs at the new target class level. For a new class in a
+multiclass character the HP increases using the later-level value, not the
+first-character-level maximum. The existing entity or snapshot is not changed.
+For example, Warlock 2 / Wizard 1 unlocks the Warlock subclass only at
+Warlock 3 / Wizard 1, total level 4. Custom advancement above 20 requires
+both a matching custom progression table and a class definition supporting
+the requested class level.
+
+The existing catalog only contains partial declared feature schedules
+(primarily level-one class metadata; additional custom schedules are supported).
+These refs are **not** a complete list of earned abilities, nor authorized
+grants. They must not be interpreted as executable features.
+
+### Remaining integration and rules work
+
+The 12/48/10/16/18/19 reference catalog is not a completed PHB rules engine.
+Full feature schedules, talents/feats and their prerequisites, spell and
+equipment grants, proficiency/expertise choices, HP modifiers, hit dice,
+multiclass spell slots and actual class/subclass/species feature execution
+remain to be implemented. Creation remains an explicitly partial preview.
+Advancement remains an explicitly partial plan; the final validated commit
+must update the same mutable CharacterState atomically (including HP and
+maximum HP, allocation and granted abilities) rather than construct a new
+CharacterState per action. Do not apply a partial plan to a live character.
+Authorization, profile pinning and save/restore integration remain application
+responsibilities. No new dependencies or server/API changes in this increment.
+
+### Sources for 2024 reference metadata
+
+- SRD 5.2.1: see rules source and attribution above.
+- https://www.dndbeyond.com/posts/1810-updates-in-the-players-handbook-2024
+- https://www.dndbeyond.com/posts/1783-the-10-species-in-the-2024-players-handbook
+- https://www.dndbeyond.com/posts/1785-the-backgrounds-and-origin-feats-in-the-2024
+- Background metadata cross-checks:
+  https://arcaneeye.com/mechanic-overview/backgrounds-in-the-2024-players-handbook-a-comprehensive-guide/
+  and https://dungeonmister.com/guides/backgrounds-in-dnd-2024/
+
+### Increment 3 verification and application
+
+Expected game-engine total: 72 JUnit tests (62 previous + 6 catalog/lineage
+checks + 4 advancement checks). Independent checks share their implementation
+with the JUnit test wrappers.
+
+From repository root (PowerShell):
+```powershell
+git status
+git apply --check "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_03.patch"
+git apply "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_03.patch"
+git diff --check
+cd backend
+.\mvnw.cmd -pl game-engine -am clean test
+.\mvnw.cmd clean verify
+cd ..
+git status --short
+```
+
+Do not merge or mark CHR-03-03 Done based only on this increment.

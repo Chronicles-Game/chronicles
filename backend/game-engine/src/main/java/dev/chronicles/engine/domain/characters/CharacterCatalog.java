@@ -7,18 +7,21 @@ import dev.chronicles.engine.domain.characters.CharacterDefinition.*;
 import java.util.*;
 
 /**
- * Immutable, campaign-scoped catalog. Strict uses built-in SRD definitions only.
+ * Immutable, campaign-scoped catalog. Strict uses only the selected official profile.
  * Custom adds explicitly resolved and structurally supported definitions without
  * silently replacing SRD identities. Unsupported mechanics are not executable.
  */
 public final class CharacterCatalog {
-    public enum Source { SRD_5_2_1, CAMPAIGN_CUSTOM }
+    public enum Source { SRD_5_2_1, PHB_2024, CAMPAIGN_CUSTOM }
+    public enum OfficialProfile { SRD_5_2_1, PHB_2024 }
 
     private final UUID campaignId;
     private final RuleSetRef rules;
+    private final OfficialProfile officialProfile;
     private final Map<UUID,CharacterDefinition> definitions;
 
-    private CharacterCatalog(Campaign campaign, Collection<CharacterDefinition> source) {
+    private CharacterCatalog(Campaign campaign, OfficialProfile profile, Collection<CharacterDefinition> source) {
+        officialProfile = profile;
         campaignId = campaign.id();
         rules = campaign.settings().rules();
         Map<UUID,CharacterDefinition> index = new LinkedHashMap<>();
@@ -31,11 +34,20 @@ public final class CharacterCatalog {
         validateReferences();
     }
 
-    /** Server must resolve the pinned D&D-2024 ruleset version before calling. */
+    /** Backward-compatible SRD profile for existing callers. */
     public static CharacterCatalog resolve(Campaign campaign, Optional<ApprovedCharacterContent> custom) {
+        return resolve(campaign,OfficialProfile.SRD_5_2_1,custom);
+    }
+
+    /** Trusted server resolver must pin the official profile to the campaign ruleset
+     * version. Never let a player or AI choose a different profile per command. */
+    public static CharacterCatalog resolve(Campaign campaign, OfficialProfile profile,
+                                           Optional<ApprovedCharacterContent> custom) {
         Objects.requireNonNull(campaign,"campaign");
+        Objects.requireNonNull(profile,"profile");
         Objects.requireNonNull(custom,"custom");
         List<CharacterDefinition> source = new ArrayList<>(SrdCharacterCatalog.definitions());
+        if (profile == OfficialProfile.PHB_2024) source.addAll(Phb2024CharacterCatalog.definitions());
         if (custom.isPresent()) {
             if (campaign.settings().rules().mode() == RuleMode.STRICT_DND) {
                 throw new IllegalArgumentException("Strict D&D excludes custom character definitions");
@@ -44,10 +56,19 @@ public final class CharacterCatalog {
             if (!bundle.campaignId().equals(campaign.id()) || !bundle.rules().equals(campaign.settings().rules())) {
                 throw new IllegalArgumentException("Custom character catalog scope or rules revision mismatch");
             }
+            // Reserve official identities even when an official extension is disabled.
+            Set<UUID> reserved = new HashSet<>();
+            SrdCharacterCatalog.definitions().forEach(d -> reserved.add(d.ref().id()));
+            Phb2024CharacterCatalog.definitions().forEach(d -> reserved.add(d.ref().id()));
+            if (bundle.definitions().stream().anyMatch(d -> reserved.contains(d.ref().id()))) {
+                throw new IllegalArgumentException("Custom definition cannot replace a reserved official identity");
+            }
             source.addAll(bundle.definitions());
         }
-        return new CharacterCatalog(campaign,source);
+        return new CharacterCatalog(campaign,profile,source);
     }
+
+    public OfficialProfile officialProfile() { return officialProfile; }
 
     public void validateScope(Campaign campaign) {
         Objects.requireNonNull(campaign,"campaign");
@@ -72,8 +93,28 @@ public final class CharacterCatalog {
     /** Provenance is determined by the actual resolved identity, not a display name. */
     public Source sourceOf(DefinitionRef ref) {
         require(ref,CharacterDefinition.class);
-        return SrdCharacterCatalog.definitions().stream().anyMatch(d -> d.ref().equals(ref))
-                ? Source.SRD_5_2_1 : Source.CAMPAIGN_CUSTOM;
+        if (SrdCharacterCatalog.definitions().stream().anyMatch(d -> d.ref().equals(ref))) return Source.SRD_5_2_1;
+        if (Phb2024CharacterCatalog.definitions().stream().anyMatch(d -> d.ref().equals(ref))) return Source.PHB_2024;
+        return Source.CAMPAIGN_CUSTOM;
+    }
+
+    public List<LineageDefinition> lineagesFor(DefinitionRef species) {
+        require(species,SpeciesDefinition.class);
+        return definitions(LineageDefinition.class).stream().filter(l -> l.parentSpecies().equals(species)).toList();
+    }
+
+    /** A species with lineage options requires exactly one. The selection is
+     * independent of appearance text and cannot reference another species. */
+    public Optional<LineageDefinition> validateLineage(DefinitionRef species,Optional<DefinitionRef> selected) {
+        Objects.requireNonNull(selected,"selected lineage");
+        List<LineageDefinition> choices = lineagesFor(species);
+        if (selected.isEmpty()) {
+            if (!choices.isEmpty()) throw new IllegalArgumentException("Species requires a lineage selection");
+            return Optional.empty();
+        }
+        LineageDefinition choice = require(selected.get(),LineageDefinition.class);
+        if (!choices.contains(choice)) throw new IllegalArgumentException("Lineage is not available for this species");
+        return Optional.of(choice);
     }
 
     /** Eligibility by class level, NOT total character level. */
@@ -119,6 +160,10 @@ public final class CharacterCatalog {
                     });
                 }
                 case SpeciesDefinition s -> validateFeatures(s.traitRefs(),FeatureKind.SPECIES_TRAIT);
+                case LineageDefinition l -> {
+                    require(l.parentSpecies(),SpeciesDefinition.class);
+                    validateFeatures(l.declaredFeatureRefs(),FeatureKind.SPECIES_TRAIT);
+                }
                 case BackgroundDefinition b -> {
                     b.fixedSkills().forEach(ref -> require(ref,SkillDefinition.class));
                     validateFeatures(b.originFeatRefs(),FeatureKind.ORIGIN_FEAT);

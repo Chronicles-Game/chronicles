@@ -7,7 +7,7 @@ import java.util.*;
 /** Versioned character catalog data, not executable game rules. */
 public sealed interface CharacterDefinition permits SkillDefinition,
         CharacterDefinition.ClassDefinition, CharacterDefinition.SubclassDefinition,
-        CharacterDefinition.SpeciesDefinition, CharacterDefinition.BackgroundDefinition,
+        CharacterDefinition.SpeciesDefinition, CharacterDefinition.LineageDefinition, CharacterDefinition.BackgroundDefinition,
         CharacterDefinition.LanguageDefinition, CharacterDefinition.FeatureDefinition {
     DefinitionRef ref();
     String name();
@@ -64,6 +64,29 @@ public sealed interface CharacterDefinition permits SkillDefinition,
             sizes = Set.copyOf(sizes);
             if (sizes.isEmpty() || baseSpeedFeet < 0) throw new IllegalArgumentException("Invalid species size or speed");
             traitRefs = Set.copyOf(traitRefs);
+        }
+    }
+
+    /** A selectable origin variant, linked to exactly one species revision.
+     * Optional speed replacement is supported in the creation preview.
+     * Declared features are metadata, not executable effects. */
+    record LineageDefinition(DefinitionRef ref, String name, DefinitionRef parentSpecies,
+                             OptionalInt speedOverrideFeet, Set<DefinitionRef> declaredFeatureRefs,
+                             Set<Ability> spellcastingAbilities) implements CharacterDefinition {
+        public LineageDefinition(DefinitionRef ref, String name, DefinitionRef parentSpecies,
+                                 OptionalInt speedOverrideFeet, Set<DefinitionRef> declaredFeatureRefs) {
+            this(ref,name,parentSpecies,speedOverrideFeet,declaredFeatureRefs,Set.of());
+        }
+        public LineageDefinition {
+            Objects.requireNonNull(ref,"ref");
+            name = DomainValidation.nonBlank(name,"lineage name");
+            Objects.requireNonNull(parentSpecies,"parentSpecies");
+            Objects.requireNonNull(speedOverrideFeet,"speedOverrideFeet");
+            if (speedOverrideFeet.isPresent() && speedOverrideFeet.getAsInt() < 0) {
+                throw new IllegalArgumentException("Invalid lineage speed");
+            }
+            declaredFeatureRefs = Set.copyOf(declaredFeatureRefs);
+            spellcastingAbilities = Set.copyOf(spellcastingAbilities);
         }
     }
 

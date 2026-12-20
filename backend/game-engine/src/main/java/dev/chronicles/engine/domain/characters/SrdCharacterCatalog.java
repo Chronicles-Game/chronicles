@@ -82,6 +82,15 @@ final class SrdCharacterCatalog {
         b.species("Orc",medium,30,"Adrenaline Rush","Darkvision","Relentless Endurance");
         b.species("Tiefling",either,30,"Darkvision","Fiendish Legacy","Otherworldly Presence");
 
+        Set<Ability> mentalAbilities = Set.of(INTELLIGENCE,WISDOM,CHARISMA);
+        b.lineages("Dragonborn",Set.of(),"Black","Blue","Brass","Bronze","Copper","Gold","Green","Red","Silver","White");
+        b.lineages("Elf",mentalAbilities,"Drow","High Elf");
+        b.definitions.add(new LineageDefinition(ref("lineage","Elf:Wood Elf"),"Wood Elf",
+                ref("species","Elf"),OptionalInt.of(35),Set.of(),mentalAbilities));
+        b.lineages("Gnome",mentalAbilities,"Forest Gnome","Rock Gnome");
+        b.lineages("Goliath",Set.of(),"Cloud Giant","Fire Giant","Frost Giant","Hill Giant","Stone Giant","Storm Giant");
+        b.lineages("Tiefling",mentalAbilities,"Abyssal","Chthonic","Infernal");
+
         b.background("Acolyte",Set.of(INTELLIGENCE,WISDOM,CHARISMA),"Magic Initiate (Cleric)","Insight","Religion");
         b.background("Criminal",Set.of(DEXTERITY,CONSTITUTION,INTELLIGENCE),"Alert","Sleight of Hand","Stealth");
         b.background("Sage",Set.of(CONSTITUTION,INTELLIGENCE,WISDOM),"Magic Initiate (Wizard)","Arcana","History");
@@ -142,6 +151,11 @@ final class SrdCharacterCatalog {
         void species(String name,Set<Size> sizes,int speed,String... traits) {
             definitions.add(new SpeciesDefinition(ref("species",name),name,sizes,speed,
                     features("species:" + name,FeatureKind.SPECIES_TRAIT,traits)));
+        }
+
+        void lineages(String parent,Set<Ability> spellcastingAbilities,String... names) {
+            for (String name : names) definitions.add(new LineageDefinition(
+                    ref("lineage",parent + ":" + name),name,ref("species",parent),OptionalInt.empty(),Set.of(),spellcastingAbilities));
         }
 
         void background(String name,Set<Ability> abilities,String feat,String... skills) {
