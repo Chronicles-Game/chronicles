@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–13)
+# Chronicles — Character System (increments 1–14)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 13 — character sheet projection |
+| Increment | 14 — foundation acceptance and integration verification |
+| Increment 14 base | e0b8e09 (increment 13) |
 | Increment 13 base | 8e86f64 (increment 12) |
 | Increment 12 base | 800dcee (increment 11) |
 | Increment 11 base | 884826b (increment 10) |
@@ -14,7 +15,7 @@
 | Increment 5 base | 8eb9015 (increment 4) |
 | Increment 4 base | Increment 3 applied in feature branch |
 | Increment 3 base | fdc70dd (increment 2) |
-| Task status | In Progress — not complete |
+| Task status | Foundation acceptance pending final Maven/CI verification, developer review and merge |
 | Branch | feature/chr-03-03-character-system |
 | Date | 2026-12-22 |
 
@@ -79,30 +80,35 @@ commands, validate timing, and handle transactions, replay and concurrency.
   independent within one validated context; dependent sequential choices and
   per-class-level prerequisites need explicit rule operations.
 
-## CS-01–CS-20 progress
+## CS-01–CS-20 acceptance matrix (increment 14)
 
-| Component | Increment 1 |
-|---|---|
-| CS-01 Character Creation | Ability generation and choice validation foundations; final creation pipeline pending |
-| CS-02 Ability System | Baseline generation and modifier calculations |
-| CS-03 Species System | Pending |
-| CS-04 Background System | Pending |
-| CS-05 Class System | Pending |
-| CS-06 Proficiency System | Skill rank and base calculation foundation |
-| CS-07 Character Statistics | HP, base check and passive Perception foundation; AC, speed, equipment and effects pending |
-| CS-08 Progression System | XP, thresholds, PB, eligibility; actual level-up selections, HP and feature grants pending |
-| CS-09 Character Validation | Structural, campaign scope, basic choices, roll and XP checks; full character eligibility pending |
-| CS-10 Testing | Core/option checks and JUnit wrappers for this increment |
-| CS-11 Subclass System | Pending |
-| CS-12 Multiclass System | Pending |
-| CS-13 Character Feature System | Feature-reference prerequisites only; feature definitions and grants pending |
-| CS-14 Character Resource System | Runtime counters, spend/recover, snapshots; grant/recharge policies pending |
-| CS-15 Character Profile | Pending |
-| CS-16 Language System | Pending |
-| CS-17 Choice & Prerequisite System | Independent choice groups and supported predicates |
-| CS-18 Modifier System | Base ability/proficiency calculations only; contextual effects, source stacking and priorities pending |
-| CS-19 Custom Rules Integration | Resolved versioned XP/PB tables, dynamic skill/resource/option references; catalog admission and complete Homebrew validation pending |
-| CS-20 Character Sheet | Runtime snapshot foundation; full character view/projection pending |
+This is the current matrix; the increment sections below retain historical
+scope and verification records. "Foundation" means a verified, reusable engine
+contract with the unresolved behavior explicitly identified. It does not mean
+that the entire D&D mechanic, Godot screen or server workflow is complete.
+
+| Component | Current engine foundation and evidence | Deferred or explicitly limited |
+|---|---|---|
+| CS-01 Character Creation | Validated preview and fail-closed assembly; end-to-end approved custom creation (`CharacterCreationPipelineTest`, `CharacterSystemAcceptanceTest`) | Official finalization awaits origin feats/traits, inventory/currency, spell and unresolved class choices; no playable official build claimed |
+| CS-02 Ability System | Standard Array, 27-point buy, trusted rolled assignment, origin boosts, modifiers, supported ASI (`CharacterCoreTest`, `CharacterCreationTest`, `CharacterGrantTest`) | Session authorization/replay protection and feature-specific effects; other selection rules only when validated |
+| CS-03 Species System | Versioned species/size, lineage selection, speed, declared trait references, origin persistence (`CharacterCatalogTest`, `CharacterExpansionTest`, `CharacterCreationPipelineTest`) | Complete species/lineage effects and actions |
+| CS-04 Background System | Versioned backgrounds, permitted ability increases, skills, training, language and declared origin feat references (`CharacterCreationTest`, `CharacterProficiencyTest`) | Origin feat acquisition and starting equipment/currency |
+| CS-05 Class System | Catalog of twelve base classes, numeric progression/casting capacity, feature milestones and supported grants (`CharacterCapacityTest`, `CharacterGrantTest`) | Full class actions, feature-specific selections, recharge and recovery rules |
+| CS-06 Proficiency System | Source-aware grants, skill/save/weapon/armor/tool/language training, Expertise and multiclass training profiles (`CharacterProficiencyTest`) | Context-sensitive feature effects and the execution of check/combat services |
+| CS-07 Character Statistics | HP, base ability/check/save modifiers, passive Perception, walking speed, contextual modifier projection (`CharacterCoreTest`, `CharacterSheetTest`, `ModifierSystemTest`) | Combat AC/Initiative, equipment, full passive checks and effect-aware derived statistics |
+| CS-08 Progression System | XP, level caps, PB, level-up plans, supported numeric/grant commits, proportional HP and pool resizing (`CharacterProgressionTest`, `CharacterRuntimeAdvancementTest`, `CharacterGrantTest`) | Unsupported feature/spell choices and pool reductions remain blocked; no general automatic advancement |
+| CS-09 Character Validation | Mode, catalog scope/revision, origin, prerequisites, supported choices and snapshot structural checks (`CharacterCatalogTest`, `CharacterGrantTest`, `CharacterSystemAcceptanceTest`) | Trusted restore is not a public validation boundary or replay of all historic choices; full official eligibility awaits owning systems |
+| CS-10 Testing | Unit checks and JUnit wrappers, cross-component lifecycle, 48 official class/profile/mode readiness scenarios (`CharacterSystemAcceptanceTest`) | Final Windows Maven/CI, server/frontend integration, multiplayer and persistence tests |
+| CS-11 Subclass System | Parent/unlock validation, class-specific feature milestones, numeric capacity and supported acquisition (`CharacterExpansionTest`, `CharacterCapacityTest`, `CharacterGrantTest`) | Remaining subclass features/actions and spell/feat choices |
+| CS-12 Multiclass System | Class allocation, entry prerequisites, distinct starting/entry training, shared and pact slot capacity, supported multiclass commits (`ClassAdvancementTest`, `CharacterProficiencyTest`, `CharacterCapacityTest`) | Entry/advancement blocked if any mandatory grant or spell choice is unsupported |
+| CS-13 Character Feature System | Versioned feature declarations, supported acquisition and explicit selections, acquisition provenance (`CharacterGrantTest`) | Feats beyond supported ASI, origin features, execution of acquired abilities/reactions/spells |
+| CS-14 Character Resource System | Versioned balances, spend/recover, managed capacities, distinct slots/Hit Dice, explicit custom initial balances (`CharacterRuntimeAdvancementTest`, `CharacterCreationPipelineTest`) | Authorized use, rest/recharge timing, special adjustments and resource retirement |
+| CS-15 Character Profile | Immutable profile, name components, biography/appearance/portrait reference, updates without mechanics (`CharacterProfileTest`); independent cosmetic species-name generation (`NameGeneratorTest`) | Media ownership, storage and audience authorization; no gameplay effect from profile text |
+| CS-16 Language System | Standard and approved custom definitions, origin selections/Common and source-aware language ledger (`CharacterCreationTest`, `CharacterProficiencyTest`) | Narrative understanding and language-dependent actions |
+| CS-17 Choice & Prerequisite System | Versioned choices, supported level/ability/feature predicates, grant/training selection validation (`CharacterOptionsTest`, `CharacterGrantTest`, `CharacterProficiencyTest`) | Arbitrary dependent/sequential choices and unsupported predicates, not silently accepted |
+| CS-18 Modifier System | Immutable trusted bundles, scope, conditions, source precedence/stacking, numeric operations and D20 roll descriptors (`ModifierSystemTest`, `CharacterSheetTest`) | Actual effect lifecycle/application, equipment and ability-specific rules |
+| CS-19 Custom Rules Integration | Scoped approved catalog, exact revisions, dynamic definitions, custom XP/PB and independent rank caps including above built-in limits (`CharacterCatalogTest`, `CharacterProgressionTest`, `CharacterCapacityTest`) | Authoring, review/approval workflow, complete custom mechanics and persistence |
+| CS-20 Character Sheet | Immutable on-demand internal projection plus reduced summary with current HP/XP/resources/skills/profile (`CharacterSheetTest`, `CharacterSystemAcceptanceTest`) | Client DTOs, visibility enforcement, Godot UI, full AC/initiative/spells/equipment presentation |
 
 ## Increment 1 — original limits
 
@@ -1428,3 +1434,102 @@ skills, live updates without mutating old read views or refilling resources,
 unknown legacy state, ordinary/pact multiclass slot capacities versus actual
 balances, conditional modifiers and scope validation, pinned custom XP
 thresholds and level cap, immutable collections and a reduced profile summary.
+
+## Increment 14 — foundation acceptance and integration verification
+
+Baseline upstream: `e0b8e09` on
+`feature/chr-03-03-character-system`. Increment 13 was confirmed by the
+developer on 2026-12-22 with Maven: 163 tests, 0 failures, 0 errors, 0 skipped,
+BUILD SUCCESS; its push was confirmed from `8e86f64` to `e0b8e09`.
+
+The final increment introduces no new production mechanics. Four executable
+cross-component acceptance cases share the existing test conventions
+(`CharacterSystemAcceptanceChecks` and `CharacterSystemAcceptanceTest`):
+
+1. A generated cosmetic name is selected for an approved custom species;
+   a real level-one character is assembled with a selected profile, origin,
+   training, approved feature and starting resource policy. Damage, temporary
+   HP, healing, resource expenditure, XP and supported advancement are applied
+   to the same runtime entity. Its complete supported state is restored from
+   a snapshot, with the same Character Sheet, identity, origin and grants.
+2. Every one of the twelve official classes is previewed with one valid
+   Human/Criminal origin in each combination of Strict/Custom and SRD/PHB
+   catalog profile (48 scenarios). Each preview exposes the unresolved
+   starting loadouts and origin requirements and refuses final creation.
+   This is not exhaustive testing of every species/background combination.
+3. Invalid spending, XP, damage, healing, level-up, stale revision and
+   wrong-scope modifier requests leave the authoritative snapshot and
+   projection unchanged.
+4. Restoration rejects wrong campaign/catalog, unapproved origin revision
+   and mismatched managed resource capacity without changing the original.
+
+The full set of 167 independent check methods shared with JUnit compiled
+and ran successfully in the preparation environment using Java 21
+(source/target 21), with no failed checks. The local copy is reconstructed
+from the original archive and applied increments, not an independent
+checkout of the private remote. No production source is modified by this
+increment. Maven Wrapper full-reactor execution was attempted locally;
+the Maven distribution could not be downloaded in this environment.
+No Maven/JUnit or CI success for increment 14 is claimed until the
+developers run the commands below.
+
+### Acceptance gates
+
+| Gate | Evidence/status before final developer verification |
+|---|---|
+| Foundation coverage | CS-01–CS-20 matrix above; limitations explicitly recorded |
+| Authoritative runtime and read-only projections | Existing runtime, grant, proficiency and sheet tests; new lifecycle and atomic rejection scenarios |
+| Rule mode and content provenance | Strict/Custom scope and exact revision tests; blocked official finalization in all tested class/profile/mode scenarios |
+| Engine independence | Compared original backend POM, engine POM and server tree with the prepared tree; unchanged; no Spring/JDBC imports in engine production source |
+| Regression checks | 167/167 shared check methods passed in Java 21 preparation environment |
+| Final Maven engine test | Pending local developer run; expected 167 tests, zero failures/errors/skipped |
+| Full backend Maven verify | Pending local developer run, including server tests |
+| Pull Request and CI | Pending submission/review; compare feature branch against main and verify CI |
+| Developer approval and merge | Pending; do not mark CHR-03-03 Done before both developers accept the foundation scope and merge |
+
+### Ownership of deferred mechanics
+
+The following are requirements for later owning implementations, not optional
+shortcuts or successfully implemented D&D mechanics:
+
+- Feat/feature rules: origin feats, executable species/lineage traits, complete
+  class/subclass selections, feat eligibility and acquisition. Integrate with
+  character creation/advancement before permitting those required paths.
+- Inventory/equipment: starting item/currency packages, choices, ownership,
+  transfers, equipment state and validated equipment-derived statistics.
+- Magic/effects: actual learned/prepared spells, spell selections, casting and
+  resource use, effect lifecycles, duration, concentration and temporary
+  changes. Capacity is not spell ownership or authorization.
+- Combat/rest: attack, AC, complete Initiative, damage/healing resolution,
+  death, Hit Dice expenditure, recovery timing and class recharge rules.
+- Server/storage/clients: controlled creation sessions/roll replay,
+  authorization and privacy, persistence/migrations, command serialization,
+  idempotency, media, API/WebSocket contracts, Godot screens and end-to-end
+  multiplayer integration.
+- Content governance: licensed material review, approved catalog loading,
+  custom content review and validation before admission. Keep the SRD
+  attribution and separately review non-SRD content before distribution.
+
+The later owning systems must satisfy each mandatory blocker with validated
+rule data and authoritative grants. They must not bypass or remove the
+guard merely to make creation succeed. Strict and Custom modes remain
+separate; no new Homebrew rules are introduced here.
+
+### Final developer verification
+
+Run from the repository root after applying increment 14:
+
+```powershell
+git status
+git diff --check
+.\backend\mvnw.cmd -f backend/pom.xml -pl game-engine -am clean test
+.\backend\mvnw.cmd -f backend/pom.xml clean verify
+```
+
+After both commands succeed, review the intended diff, commit changes, push
+the feature branch and open a Pull Request targeting `main`. Require CI and
+review by both developers before merge. Do not mark a full playable character
+builder complete: the scope is the Character System engine foundation with the
+mandatory dependencies above recorded explicitly. A later feature branch
+must integrate the missing rule services and validate complete character
+creation before a standard D&D campaign can start.

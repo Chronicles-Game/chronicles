@@ -14,7 +14,7 @@ import static dev.chronicles.engine.domain.characters.CharacterCatalogChecks.*;
 import static dev.chronicles.engine.domain.characters.CharacterCreationChecks.id;
 
 public final class CharacterCreationPipelineChecks {
-    private record Fixture(Campaign campaign, CharacterCatalog catalog, Draft draft, CharacterProfile profile,
+    record Fixture(Campaign campaign, CharacterCatalog catalog, Draft draft, CharacterProfile profile,
                            ClassDefinition cls, BackgroundDefinition background, SpeciesDefinition species,
                            FeatureDefinition feature, DefinitionRef choice, DefinitionRef chosenSkill,
                            List<CharacterDefinition> definitions) {
@@ -25,7 +25,7 @@ public final class CharacterCreationPipelineChecks {
         Request request() { return new Request(draft, profile, training(), features()); }
     }
 
-    private static Fixture fixture(boolean loadouts) {
+    static Fixture fixture(boolean loadouts) {
         var c = campaign(RuleMode.CUSTOM_DND);
         var baseline = baseline(c);
         var athletics = id(baseline, SkillDefinition.class, "Athletics");
