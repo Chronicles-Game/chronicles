@@ -1,6 +1,7 @@
 package dev.chronicles.engine.domain.characters;
 
 import dev.chronicles.engine.domain.campaign.Campaign;
+import dev.chronicles.engine.domain.campaign.CampaignSettings;
 import dev.chronicles.engine.domain.common.DefinitionRef;
 import dev.chronicles.engine.domain.rules.*;
 import dev.chronicles.engine.domain.characters.CharacterDefinition.*;
@@ -16,14 +17,14 @@ public final class CharacterCatalog {
     public enum OfficialProfile { SRD_5_2_1, PHB_2024 }
 
     private final UUID campaignId;
-    private final RuleSetRef rules;
+    private final CampaignSettings settings;
     private final OfficialProfile officialProfile;
     private final Map<UUID,CharacterDefinition> definitions;
 
     private CharacterCatalog(Campaign campaign, OfficialProfile profile, Collection<CharacterDefinition> source) {
         officialProfile = profile;
         campaignId = campaign.id();
-        rules = campaign.settings().rules();
+        settings = campaign.settings();
         Map<UUID,CharacterDefinition> index = new LinkedHashMap<>();
         for (CharacterDefinition definition : source) {
             if (index.putIfAbsent(definition.ref().id(),definition) != null) {
@@ -63,16 +64,29 @@ public final class CharacterCatalog {
             if (bundle.definitions().stream().anyMatch(d -> reserved.contains(d.ref().id()))) {
                 throw new IllegalArgumentException("Custom definition cannot replace a reserved official identity");
             }
+            // A custom table must be valid over its complete declared range.
+            for (CharacterDefinition definition : bundle.definitions()) {
+                switch (definition) {
+                    case ClassDefinition c -> c.numericProgression().ifPresent(p -> validateRankCap(p,campaign.settings().maxSpellLevel()));
+                    case SubclassDefinition sub -> sub.numericProgression().ifPresent(p -> validateRankCap(p,campaign.settings().maxSpellLevel()));
+                    case MulticlassSlotsDefinition table -> table.levels().forEach(slots -> slots.requireRankCap(campaign.settings().maxSpellLevel()));
+                    default -> { }
+                }
+            }
             source.addAll(bundle.definitions());
         }
         return new CharacterCatalog(campaign,profile,source);
+    }
+
+    private static void validateRankCap(ClassNumericProgression progression,int cap) {
+        for (var row : progression.rows()) row.casting().ifPresent(casting -> casting.requireRankCap(cap));
     }
 
     public OfficialProfile officialProfile() { return officialProfile; }
 
     public void validateScope(Campaign campaign) {
         Objects.requireNonNull(campaign,"campaign");
-        if (!campaignId.equals(campaign.id()) || !rules.equals(campaign.settings().rules())) {
+        if (!campaignId.equals(campaign.id()) || !settings.equals(campaign.settings())) {
             throw new IllegalArgumentException("Character catalog scope or rules revision mismatch");
         }
     }
@@ -140,8 +154,10 @@ public final class CharacterCatalog {
 
     ClassNumericProgression.SpellSlots multiclassSlots(int effectiveLevel) {
         List<MulticlassSlotsDefinition> custom = definitions(MulticlassSlotsDefinition.class);
-        return custom.isEmpty() ? OfficialNumericProgression.fullCasterSlots(effectiveLevel)
+        var slots = custom.isEmpty() ? OfficialNumericProgression.fullCasterSlots(effectiveLevel)
                 : custom.getFirst().at(effectiveLevel);
+        slots.requireRankCap(settings.maxSpellLevel());
+        return slots;
     }
 
     private void validateReferences() {

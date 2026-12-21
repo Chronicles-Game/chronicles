@@ -30,37 +30,43 @@ public record ClassNumericProgression(int firstLevel,List<ClassNumericProgressio
         }
     }
 
-    /** Exactly nine nonnegative counts, indexed by spell rank 1–9. */
-    public record SpellSlots(List<Integer> counts) {
+    /** Sparse positive ranks: the campaign rules, not the value type, impose the cap. */
+    public record SpellSlots(Map<Integer,Integer> counts) {
         public SpellSlots {
-            counts = List.copyOf(counts);
-            if (counts.size() != 9 || counts.stream().anyMatch(n -> n < 0)) {
-                throw new IllegalArgumentException("Invalid spell slot counts");
+            Map<Integer,Integer> positive = new HashMap<>();
+            for (var entry : Map.copyOf(counts).entrySet()) {
+                if (entry.getKey() < 1 || entry.getValue() < 0) {
+                    throw new IllegalArgumentException("Invalid spell rank or slot count");
+                }
+                if (entry.getValue() > 0) positive.put(entry.getKey(),entry.getValue());
             }
+            counts = Map.copyOf(positive);
         }
 
         public static SpellSlots of(int... counts) {
-            if(counts.length > 9) throw new IllegalArgumentException("At most nine spell ranks supported");
-            List<Integer> values = new ArrayList<>(9);
-            for(int i=0;i<9;i++) values.add(i<counts.length?counts[i]:0);
+            Map<Integer,Integer> values = new HashMap<>();
+            for (int i=0;i<counts.length;i++) values.put(i+1,counts[i]);
             return new SpellSlots(values);
         }
 
         public int count(int spellLevel) {
-            if(spellLevel < 1 || spellLevel > 9) throw new IllegalArgumentException("Invalid spell rank");
-            return counts.get(spellLevel-1);
+            if (spellLevel < 1) throw new IllegalArgumentException("Invalid spell rank");
+            return counts.getOrDefault(spellLevel,0);
         }
 
         public int highestLevel() {
-            for (int i=9;i>=1;i--) if(count(i)>0) return i;
-            return 0;
+            return counts.keySet().stream().mapToInt(Integer::intValue).max().orElse(0);
+        }
+
+        void requireRankCap(int cap) {
+            if (highestLevel() > cap) throw new IllegalArgumentException("Spell slots exceed campaign spell rank cap");
         }
     }
 
     /** A pact pool has one slot rank and a count, separate from ordinary slots. */
     public record PactSlots(int level,int count) {
         public PactSlots {
-            if(level<1 || level>9 || count<1) throw new IllegalArgumentException("Invalid pact slot pool");
+            if(level<1 || count<1) throw new IllegalArgumentException("Invalid pact slot pool");
         }
     }
 
@@ -95,6 +101,13 @@ public record ClassNumericProgression(int firstLevel,List<ClassNumericProgressio
             return new Casting(ability,cantrips,prepared,0,SpellSlots.of(),Optional.of(slots));
         }
 
+        void requireRankCap(int cap) {
+            ordinarySlots.requireRankCap(cap);
+            if (pactSlots.isPresent() && pactSlots.get().level() > cap) {
+                throw new IllegalArgumentException("Pact slots exceed campaign spell rank cap");
+            }
+        }
+
         public int highestClassSlotLevel() {
             return pactSlots.map(PactSlots::level).orElseGet(ordinarySlots::highestLevel);
         }
@@ -105,8 +118,14 @@ public record ClassNumericProgression(int firstLevel,List<ClassNumericProgressio
      * Modifier-based use counts implement the explicitly declared max(1, ability modifier) rule.
      */
     public record Row(int level,Map<String,Integer> fixedValues,Map<String,Ability> modifierUses,
-                      Optional<Casting> casting) {
+                      Optional<Casting> casting,Set<String> resourceKeys,boolean numericOnlyAdvancement) {
+        /** Legacy/official metadata defaults to no permission to commit advancement. */
+        public Row(int level,Map<String,Integer> fixedValues,Map<String,Ability> modifierUses,
+                   Optional<Casting> casting) {
+            this(level,fixedValues,modifierUses,casting,Set.of(),false);
+        }
         public Row {
+            resourceKeys = Set.copyOf(resourceKeys);
             if(level < 1) throw new IllegalArgumentException("Invalid class level");
             fixedValues = Map.copyOf(fixedValues);
             modifierUses = Map.copyOf(modifierUses);
@@ -115,6 +134,9 @@ public record ClassNumericProgression(int firstLevel,List<ClassNumericProgressio
                     || modifierUses.keySet().stream().anyMatch(String::isBlank) || !Collections.disjoint(modifierUses.keySet(),fixedValues.keySet())) {
                 throw new IllegalArgumentException("Invalid or duplicate numeric metric");
             }
+            Set<String> keys = new HashSet<>(fixedValues.keySet());
+            keys.addAll(modifierUses.keySet());
+            if (!keys.containsAll(resourceKeys)) throw new IllegalArgumentException("Resource keys must refer to declared metrics");
             if(casting.isPresent() && casting.get().sharedCasterLevel()>level) {
                 throw new IllegalArgumentException("Caster contribution cannot exceed owning class level");
             }

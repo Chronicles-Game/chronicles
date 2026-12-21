@@ -5,6 +5,7 @@ import dev.chronicles.engine.domain.characters.CharacterDefinition.*;
 import dev.chronicles.engine.domain.characters.ClassNumericProgression.*;
 import dev.chronicles.engine.domain.common.DefinitionRef;
 import java.util.*;
+import java.nio.charset.StandardCharsets;
 
 /** Pure capacity projection from trusted current or planned class levels.
  * This calculates base maxima only. It does not spend, refill, grant or
@@ -55,6 +56,7 @@ public final class CharacterCapacity {
             Optional<Casting> casting = baseCasting.or(() -> subCasting);
             if(casting.isPresent()) {
                 Casting profile = casting.get();
+                profile.requireRankCap(campaign.settings().maxSpellLevel());
                 if(profile.pactSlots().isPresent()) pact.put(entry.characterClass(),profile.pactSlots().get());
                 else {
                     ordinary.add(profile);
@@ -69,6 +71,56 @@ public final class CharacterCapacity {
             case 1 -> ordinary.getFirst().ordinarySlots();
             default -> catalog.multiclassSlots(sharedLevel);
         };
+        slots.requireRankCap(campaign.settings().maxSpellLevel());
         return new Result(capacities,slots,pact);
+    }
+
+    /** Only explicitly spendable metrics, Hit Dice, ordinary slots and pact pools.
+     * Other numeric metrics (e.g. attack count or choice count) are not balances.
+     */
+    public static Map<DefinitionRef,Integer> managedResources(Campaign campaign,CharacterCatalog catalog,
+                                                               ClassLevels levels,AbilityScores abilities) {
+        Result capacity = project(campaign,catalog,levels,abilities);
+        Map<DefinitionRef,Integer> result = new HashMap<>();
+        for (ClassCapacity cls : capacity.classes()) {
+            var entry = cls.entry();
+            ClassDefinition definition = catalog.require(entry.characterClass(),ClassDefinition.class);
+            Row row = definition.numericProgression().orElseThrow().at(entry.level());
+            putMetrics(result,definition.ref(),row,cls.classValues());
+            entry.subclass().ifPresent(ref -> catalog.require(ref,SubclassDefinition.class).numericProgression()
+                    .ifPresent(table -> putMetrics(result,ref,table.at(entry.level()),cls.subclassValues())));
+            addPool(result,hitDiceResourceRef(entry.characterClass()),entry.level());
+        }
+        capacity.ordinarySlots().counts().forEach((rank,count) -> addPool(result,ordinarySlotResourceRef(rank),count));
+        capacity.pactSlots().forEach((ref,slots) -> addPool(result,pactResourceRef(ref),slots.count()));
+        return Map.copyOf(result);
+    }
+
+    private static void putMetrics(Map<DefinitionRef,Integer> result,DefinitionRef owner,Row row,Map<String,Integer> values) {
+        row.resourceKeys().forEach(key -> addPool(result,metricResourceRef(owner,key),values.get(key)));
+    }
+
+    private static void addPool(Map<DefinitionRef,Integer> result,DefinitionRef ref,int count) {
+        if (result.putIfAbsent(ref,count) != null) throw new IllegalArgumentException("Managed resource identity collision");
+    }
+
+    public static DefinitionRef ordinarySlotResourceRef(int rank) {
+        if (rank < 1) throw new IllegalArgumentException("Invalid spell rank");
+        return resourceRef("ordinary-slot:"+rank,1);
+    }
+    /** Stable across a Pact Magic slot-rank upgrade. */
+    public static DefinitionRef pactResourceRef(DefinitionRef cls) {
+        return resourceRef("pact:"+cls.id(),cls.revision());
+    }
+    public static DefinitionRef hitDiceResourceRef(DefinitionRef cls) {
+        return resourceRef("hit-dice:"+cls.id(),cls.revision());
+    }
+    public static DefinitionRef metricResourceRef(DefinitionRef owner,String key) {
+        if (key.isBlank()) throw new IllegalArgumentException("Blank metric key");
+        return resourceRef("metric:"+owner.id()+":"+key,owner.revision());
+    }
+    private static DefinitionRef resourceRef(String key,int revision) {
+        return new DefinitionRef(UUID.nameUUIDFromBytes(("chronicles:character-pool:v1:"+key)
+                .getBytes(StandardCharsets.UTF_8)),revision);
     }
 }

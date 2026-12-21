@@ -11,14 +11,23 @@ import java.util.Optional;
  * must be resolved and validated by the future rules service before play.
  */
 public record CampaignSettings(RuleSetRef rules, int maxCharacterLevel,
-                               Optional<DefinitionRef> customProgression) {
+                               Optional<DefinitionRef> customProgression, int maxSpellLevel) {
+    public CampaignSettings(RuleSetRef rules, int maxCharacterLevel, Optional<DefinitionRef> customProgression) {
+        this(rules,maxCharacterLevel,customProgression,9);
+    }
     public CampaignSettings {
         Objects.requireNonNull(rules, "rules");
         Objects.requireNonNull(customProgression, "customProgression");
         if (maxCharacterLevel < 1) {
             throw new IllegalArgumentException("Maximum character level must be positive");
         }
+        if (maxSpellLevel < 1) {
+            throw new IllegalArgumentException("Maximum spell rank must be positive");
+        }
         if (rules.mode() == RuleMode.STRICT_DND) {
+            if (maxSpellLevel != 9) {
+                throw new IllegalArgumentException("Strict D&D uses spell ranks 1–9");
+            }
             if (maxCharacterLevel > 20) {
                 throw new IllegalArgumentException("Strict D&D cannot exceed level 20");
             }

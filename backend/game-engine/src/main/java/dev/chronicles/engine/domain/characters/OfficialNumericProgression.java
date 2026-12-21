@@ -58,7 +58,7 @@ final class OfficialNumericProgression {
                     "attack.attackCount",l>=5?2:1));
             case "Bard" -> new Row(l,Map.of("bardicInspiration.dieSides",l>=15?12:l>=10?10:l>=5?8:6),
                     Map.of("bardicInspiration.uses",CHARISMA),
-                    Optional.of(full(CHARISMA,2+commonCantripDelta,FULL_PREPARED[i],l)));
+                    Optional.of(full(CHARISMA,2+commonCantripDelta,FULL_PREPARED[i],l)),Set.of("bardicInspiration.uses"),false);
             case "Cleric" -> row(l,Map.of("channelDivinity.uses",l>=18?4:l>=6?3:l>=2?2:0),
                     full(WISDOM,3+commonCantripDelta,FULL_PREPARED[i],l));
             case "Druid" -> row(l,Map.of("wildShape.uses",l>=17?4:l>=6?3:l>=2?2:0),
@@ -98,11 +98,19 @@ final class OfficialNumericProgression {
         return Casting.ordinary(ability,0,prepared,contribution,fullCasterSlots(contribution));
     }
 
+    private static Set<String> resources(Map<String,Integer> values) {
+        Set<String> keys = new HashSet<>(Set.of("rage.uses","channelDivinity.uses","wildShape.uses",
+                "secondWind.uses","actionSurge.uses","indomitable.uses","focus.points",
+                "layOnHands.points","favoredEnemy.uses","sorcery.points","innateSorcery.uses"));
+        keys.retainAll(values.keySet());
+        return keys;
+    }
+
     private static Row row(int level,Map<String,Integer> values) {
-        return new Row(level,values,Map.of(),Optional.empty());
+        return new Row(level,values,Map.of(),Optional.empty(),resources(values),false);
     }
 
     private static Row row(int level,Map<String,Integer> values,Casting casting) {
-        return new Row(level,values,Map.of(),Optional.of(casting));
+        return new Row(level,values,Map.of(),Optional.of(casting),resources(values),false);
     }
 }

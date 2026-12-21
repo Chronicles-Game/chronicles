@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–5)
+# Chronicles — Character System (increments 1–6)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 5 — numeric class progression and spellcasting capacity |
+| Increment | 6 — dynamic spell rank caps and guarded runtime advancement |
+| Increment 6 base | 6d94dc0 (increment 5) |
 | Increment 5 base | 8eb9015 (increment 4) |
 | Increment 4 base | Increment 3 applied in feature branch |
 | Increment 3 base | fdc70dd (increment 2) |
@@ -17,8 +18,9 @@
 CS-D01–CS-D07 form the implementation direction discussed with the developers.
 The revised CS-D06 permits controlled mutable **runtime entities**. This is a
 narrow amendment of DM-05; previous CHR-03-01 domain records remain immutable
-snapshots and their structural invariants are retained. No existing public
-domain type is removed or changed. An active player is represented by one
+snapshots and their structural invariants are retained. Increment 6 extends
+campaign settings and the runtime snapshot while retaining the legacy Java
+constructors. An active player is represented by one
 `CharacterState`, identified by the original UUID and campaign UUID. HP,
 temporary HP, XP and resource counters change in place; player actions do not
 construct a new CharacterState, do not store old HP values, and do not create
@@ -27,7 +29,8 @@ exclusive authorized campaign-command execution and coordinate persistence.
 Snapshots are explicitly created at read/save boundaries.
 
 `PlayerCharacter` remains the original base snapshot; `CharacterRuntimeSnapshot`
-also contains the resource counters. Save/restore this latter type for the
+also contains resource counters and, from increment 6, an optional class
+allocation. Save/restore this latter type for the
 currently supported runtime state. The base-only `snapshot()` projection must
 not be used to save resource counters. Old objects are not held by runtime state.
 Loading a saved character naturally constructs a new runtime object.
@@ -573,10 +576,10 @@ above its coverage the projection fails rather than extrapolating. With a
 valid custom table it supports effective caster levels beyond 20. The custom
 table applies for the entire campaign; multiple definitions are rejected.
 Strict D&D rejects such bundles under the existing policy.
-All slot tables presently support spell ranks 1–9. Rules beyond that,
-multiple casting modes inside one class, and other special casting
-mechanics need explicit extensions if agreed. This does not restrict
-the user-defined maximum character level of a validated Custom campaign.
+At increment 5 all slot tables supported ranks 1–9. Increment 6 removes the
+fixed cap from slot values and validates the campaign-specific cap instead.
+Multiple casting modes inside one class and other special casting mechanics
+still need explicit extensions.
 
 ### Verification and sources
 
@@ -606,7 +609,121 @@ cd backend
 cd ..
 ```
 
-The runtime still needs atomic level-up with class allocation, feature choice
-and grant resolution, ability changes, HP/Hit Dice and resource resizing
-policies; this increment does not modify CharacterState. CHR-03-03 remains
-In Progress.
+At increment 5, the runtime still needed atomic level-up with class allocation,
+feature choice and grant resolution, ability changes, HP/Hit Dice and resource
+resizing policies. Increment 6 implements the restricted numerical path below.
+CHR-03-03 remains In Progress.
+
+## Increment 6 — explicit spell rank cap and guarded runtime advancement
+
+### Independent campaign capacities
+
+`CampaignSettings.maxSpellLevel()` defaults to 9 in the existing three-argument
+constructor. The explicit four-argument constructor adds the rank cap after
+the existing fields. Strict D&D uses 9; Custom D&D accepts any positive
+Java int, independently of the character level cap. Cantrips remain separate
+(rank zero is not a slot). A large cap does not grant spells or slots by itself.
+
+`ClassNumericProgression.SpellSlots` uses an immutable sparse map of rank to
+positive count; absent ranks have count zero and zero entries are removed.
+The public `counts()` accessor is now a map, not a padded list. The convenience
+factory `of(int... counts)` remains indexed starting at rank 1; use the map
+constructor for sparse or high ranks. Pact Magic remains a separate pool with
+one rank, now also campaign-capped. All approved custom class, subclass and
+shared multiclass tables are validated at catalog resolution, including levels
+not currently used. The catalog pins the complete campaign settings. Lower
+custom caps do not rewrite the official tables: a selected official row or
+shared row that exceeds the cap is rejected rather than silently truncated.
+No arbitrary post-9 spells, slot progression or magical effects are generated.
+
+For example, a Custom campaign may have max character level 20 and max spell
+rank 15. An approved row with `new SpellSlots(Map.of(1, 3, 12, 2))` gives
+three rank-1 and two rank-12 slots. This is not evidence that any rank-12
+spell is learned. In Strict D&D, a cap other than 9 is rejected. The setting
+will require explicit representation in the future persistence/API layer;
+no existing server endpoints or storage schema are modified here.
+
+### Managed runtime resources
+
+`CharacterCapacity.managedResources` produces capacities for explicitly
+declared spendable class/subclass metrics, Hit Dice by class, ordinary slots
+by rank and Pact Magic by class. Synthetic versioned pool IDs are stable;
+Pact Magic's ID deliberately does not contain its current rank. A pact
+rank upgrade changes the profile, not the pool's identity. Other balances
+and metrics such as attack count or choice count are not automatically treated
+as spendable resources. Custom rows must name their spendable metric keys
+explicitly. Official rows declare supported base counters explicitly; this
+does not implement activation, recovery, special feats or conditional effects.
+
+Allocated runtime snapshots require a trusted catalog for restore, with
+matching class allocation, XP and all managed pool capacities. An unallocated
+legacy snapshot can still be restored for legacy runtime operations, but
+cannot advance. The existing `CharacterState` is retained on advancement.
+
+### Atomic numerical advance (restricted)
+
+`CharacterState.advanceNumeric(expectedLevel, targetClass)` is a controlled
+mutation for an existing **approved custom class without subclasses** and
+an explicit `numericOnlyAdvancement` row. The engine plans the next level
+from its current trusted state, validates XP/caps/allocation, checks that
+no feature milestones or choice changes are unresolved, computes maximum
+HP, proficiency (derived from the new level), Hit Dice and all relevant
+resource capacities, and prepares replacement balances before committing.
+A mismatch, overflow, collision, expired expected level, missing data,
+reduced/removable managed pool or unimplemented grant rejects the entire step.
+The application must still serialize authorized commands and coordinate
+persistence; this is an atomic in-memory operation, not a multiplayer
+transaction or database commit.
+
+The restricted policy uses fixed HP growth from the existing plan. As approved
+by the developer, level-up preserves the fraction of current to maximum HP:
+new current HP = round(old current HP × new maximum HP / old maximum HP),
+rounded to the nearest integer with halves rounded up. For example, 8/10 HP
+becomes 13/16 HP (12.8 rounded); full HP stays full and zero remains zero.
+Temporary HP is independent and unchanged. This is the Chronicles level-up
+policy used by the currently supported custom advancement path, not a new
+rest or revival rule. XP is cumulative, not consumed by leveling. A supported capacity
+increase keeps the number of units already spent; new pools start full.
+E.g. a pact pool of 2 with 1 remaining upgrades to 3 with 2 remaining, even
+if its slot rank also increases. There is no historical HP or character
+version list. Runtime snapshots are deliberate persistence/read projections.
+
+**Fail-closed scope:** official class level-ups, new class grants,
+subclass selection, feats, abilities, changing spell-choice counts or
+non-resource metrics and retiring pools are not silently committed by this
+method. They need an actual feature/choice/grant resolver. Final character
+creation, spell selections, full executable feature grants and recovery
+policies still need implementation; a catalog preview is not a playable
+character. No dependency, POM or game endpoint changes.
+
+### Verification
+
+Expected game-engine total after the HP adjustment: 99 tests (88 previous +
+11 runtime/rank checks). New coverage includes sparse high ranks, strict/custom caps,
+ordinary/pact/shared tables, lower custom caps, the same runtime instance,
+spent balances, distinct ranks, proportional HP growth and rounding, no implicit
+revival, large HP values, persistence and restore,
+stale commands, XP and overflow failures, missing choices, feature
+milestones, conflicts and resource reductions. The independent checks
+share the implementation of the JUnit wrappers.
+
+Apply after increment 5:
+```powershell
+git apply --check "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_06.patch"
+git apply "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_06.patch"
+git diff --check
+cd backend
+.\mvnw.cmd -pl game-engine -am clean test
+cd ..
+```
+
+### Increment 6 HP adjustment
+
+Apply the supplemental HP patch after increment 6 (do not reapply increment 6
+if it has already been applied). Then repeat the game-engine test command above.
+
+```powershell
+git apply --check "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_06_HP.patch"
+git apply "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_06_HP.patch"
+git diff --check
+```

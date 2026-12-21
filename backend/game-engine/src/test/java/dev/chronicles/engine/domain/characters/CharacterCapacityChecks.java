@@ -135,7 +135,7 @@ public final class CharacterCapacityChecks {
     }
     public static void invalidOrMissingNumericDataCannotPretendToBeComplete() {
         Campaign cmp = campaign(RuleMode.CUSTOM_DND);
-        reject(() -> SpellSlots.of(1,-1)); reject(() -> SpellSlots.of(1,1,1,1,1,1,1,1,1,1));
+        reject(() -> SpellSlots.of(1,-1)); reject(() -> SpellSlots.of(1).count(0));
         reject(() -> new PactSlots(0,1));
         reject(() -> new Row(1,Map.of("bad",-1),Map.of(),Optional.empty()));
         reject(() -> new Row(1,Map.of("same",2),Map.of("same",Ability.CHARISMA),Optional.empty()));
