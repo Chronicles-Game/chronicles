@@ -165,7 +165,25 @@ public final class CharacterCatalog {
         return definitions(TrainingProfile.class).stream().filter(p -> p.owner().equals(owner) && p.phase()==phase).findFirst();
     }
 
+    public Optional<EmptyStartingEquipment> emptyStartingEquipment(DefinitionRef owner) {
+        CharacterDefinition definition = require(owner, CharacterDefinition.class);
+        if (!(definition instanceof ClassDefinition || definition instanceof BackgroundDefinition)) {
+            throw new IllegalArgumentException("Starting equipment owner must be a class or background");
+        }
+        return definitions(EmptyStartingEquipment.class).stream().filter(p -> p.owner().equals(owner)).findFirst();
+    }
+
+    public Optional<StartingResourcePolicy> startingResourcePolicy(DefinitionRef owner) {
+        CharacterDefinition definition = require(owner, CharacterDefinition.class);
+        if (!(definition instanceof ClassDefinition || definition instanceof SubclassDefinition)) {
+            throw new IllegalArgumentException("Starting resource owner must be class or subclass");
+        }
+        return definitions(StartingResourcePolicy.class).stream().filter(p -> p.owner().equals(owner)).findFirst();
+    }
+
     private void validateReferences() {
+        Set<DefinitionRef> resourcePolicyOwners = new HashSet<>();
+        Set<DefinitionRef> equipmentOwners = new HashSet<>();
         Set<List<Object>> profileKeys = new HashSet<>();
         Set<DefinitionRef> trainingChoices = new HashSet<>();
         if(definitions(MulticlassSlotsDefinition.class).size()>1) {
@@ -221,6 +239,30 @@ public final class CharacterCatalog {
                 });
                 case MulticlassSlotsDefinition ignored -> { }
                 case TrainingDefinition training -> training.validate(this);
+                case EmptyStartingEquipment policy -> {
+                    var owner = require(policy.owner(), CharacterDefinition.class);
+                    if (!(owner instanceof ClassDefinition || owner instanceof BackgroundDefinition)
+                            || sourceOf(policy.owner()) != Source.CAMPAIGN_CUSTOM) {
+                        throw new IllegalArgumentException("Empty equipment policy is only for approved custom class/background");
+                    }
+                    if (!equipmentOwners.add(policy.owner())) throw new IllegalArgumentException("Duplicate starting equipment policy");
+                }
+                case StartingResourcePolicy policy -> {
+                    var owner = require(policy.owner(), CharacterDefinition.class);
+                    if (sourceOf(policy.owner()) != Source.CAMPAIGN_CUSTOM) {
+                        throw new IllegalArgumentException("Starting resource policy requires custom owner");
+                    }
+                    Optional<ClassNumericProgression> numeric;
+                    if (owner instanceof ClassDefinition cls) numeric = cls.numericProgression();
+                    else if (owner instanceof SubclassDefinition sub &&
+                            require(sub.parentClass(), ClassDefinition.class).subclassLevel() == 1) numeric = sub.numericProgression();
+                    else throw new IllegalArgumentException("Invalid starting resource owner");
+                    var row = numeric.orElseThrow(() -> new IllegalArgumentException("Missing numeric table for starting resource policy")).at(1);
+                    if (!row.resourceKeys().equals(policy.balances().keySet())) {
+                        throw new IllegalArgumentException("Starting resource policy must cover exactly the initial metrics");
+                    }
+                    if (!resourcePolicyOwners.add(policy.owner())) throw new IllegalArgumentException("Duplicate starting resource policy");
+                }
                 case TrainingProfile profile -> {
                     if (!profileKeys.add(List.of(profile.owner(),profile.phase())))
                         throw new IllegalArgumentException("Duplicate training profile");

@@ -10,7 +10,14 @@ import java.util.UUID;
 /** Deliberate read/persistence snapshot of the currently supported runtime state. */
 public record CharacterRuntimeSnapshot(PlayerCharacter character, List<ResourcePoolSnapshot> resources,
                                        Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions,
-                                       ProficiencyState proficiencies, CharacterProfile profile) {
+                                       ProficiencyState proficiencies, CharacterProfile profile,
+                                       Optional<CharacterOrigin> origin) {
+    /** Source-compatible increment 10 constructor; older snapshots lack known origin. */
+    public CharacterRuntimeSnapshot(PlayerCharacter character,List<ResourcePoolSnapshot> resources,
+                                    Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions,
+                                    ProficiencyState proficiencies,CharacterProfile profile) {
+        this(character, resources, classLevels, featureAcquisitions, proficiencies, profile, Optional.empty());
+    }
     /** Legacy source-compatible constructor; retain the full old display name. */
     public CharacterRuntimeSnapshot(PlayerCharacter character,List<ResourcePoolSnapshot> resources,
                                     Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions,
@@ -36,6 +43,10 @@ public record CharacterRuntimeSnapshot(PlayerCharacter character, List<ResourceP
         }
         resources = List.copyOf(resources);
         Objects.requireNonNull(classLevels,"classLevels");
+        Objects.requireNonNull(origin,"origin");
+        if (origin.isPresent() && classLevels.isEmpty()) {
+            throw new IllegalArgumentException("Character origin requires class allocation");
+        }
         featureAcquisitions = List.copyOf(featureAcquisitions);
         Objects.requireNonNull(proficiencies,"proficiencies");
         if (classLevels.isEmpty() && (!featureAcquisitions.isEmpty() || !proficiencies.grants().isEmpty())) {

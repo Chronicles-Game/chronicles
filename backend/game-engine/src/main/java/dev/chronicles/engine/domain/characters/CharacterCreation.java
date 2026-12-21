@@ -76,29 +76,14 @@ public final class CharacterCreation {
         Objects.requireNonNull(draft,"draft");
         trustedRolls = List.copyOf(trustedRolls);
         ProgressionRules progressionRules = ProgressionRules.resolve(campaign.settings(),progression);
+        CharacterOrigin origin = CharacterOrigin.fromDraft(catalog, draft);
         ClassDefinition c = catalog.require(draft.characterClass(),ClassDefinition.class);
-        SpeciesDefinition s = catalog.require(draft.species(),SpeciesDefinition.class);
         BackgroundDefinition b = catalog.require(draft.background(),BackgroundDefinition.class);
-
-        if (!s.sizes().contains(draft.size())) throw new IllegalArgumentException("Size not allowed for species");
-        Optional<LineageDefinition> lineage = catalog.validateLineage(s.ref(),draft.lineage());
-        Set<Ability> lineageAbilities = lineage.map(LineageDefinition::spellcastingAbilities).orElse(Set.of());
-        if (lineageAbilities.isEmpty() ? draft.lineageSpellcastingAbility().isPresent()
-                : draft.lineageSpellcastingAbility().isEmpty() || !lineageAbilities.contains(draft.lineageSpellcastingAbility().get())) {
-            throw new IllegalArgumentException("Missing or unavailable lineage spellcasting ability");
-        }
-        int startingSpeed = lineage.map(l -> l.speedOverrideFeet().orElse(s.baseSpeedFeet())).orElse(s.baseSpeedFeet());
-        Set<DefinitionRef> features = new HashSet<>(s.traitRefs());
-        lineage.ifPresent(l -> features.addAll(l.declaredFeatureRefs()));
+        int startingSpeed = origin.baseSpeedFeet(catalog);
+        Set<DefinitionRef> features = new HashSet<>(origin.originFeatureRefs(catalog));
         features.addAll(c.declaredFeaturesByLevel().getOrDefault(1,Set.of()));
-        features.addAll(b.originFeatRefs());
-        if (draft.subclass().isPresent()) {
-            DefinitionRef selected = draft.subclass().get();
-            catalog.validateSubclass(c.ref(),1,selected);
-            features.addAll(catalog.require(selected,SubclassDefinition.class).declaredFeaturesByLevel().getOrDefault(1,Set.of()));
-        } else if (c.subclassLevel() == 1) {
-            throw new IllegalArgumentException("Subclass selection required at level one");
-        }
+        draft.subclass().ifPresent(ref -> features.addAll(catalog.require(ref,SubclassDefinition.class)
+                .declaredFeaturesByLevel().getOrDefault(1,Set.of())));
 
         if (draft.abilityMethod() != AbilityMethod.ROLLED && !trustedRolls.isEmpty()) {
             throw new IllegalArgumentException("Unexpected ability generation rolls");
@@ -112,27 +97,8 @@ public final class CharacterCreation {
 
         Map<DefinitionRef,ProficiencyRank> ranks = new HashMap<>();
         b.fixedSkills().forEach(ref -> ranks.put(ref,ProficiencyRank.PROFICIENT));
-        if (draft.classSkills().size() != c.skillChoiceCount()) {
-            throw new IllegalArgumentException("Incorrect number of class skill choices");
-        }
-        for (DefinitionRef skill : draft.classSkills()) {
-            catalog.require(skill,SkillDefinition.class);
-            if (!c.skillOptions().contains(skill) || ranks.putIfAbsent(skill,ProficiencyRank.PROFICIENT) != null) {
-                throw new IllegalArgumentException("Unavailable or duplicate class skill choice");
-            }
-        }
-
-        Set<DefinitionRef> languages = new HashSet<>();
-        languages.add(catalog.commonLanguage());
-        if (draft.additionalLanguages().size() != 2) {
-            throw new IllegalArgumentException("Select two different additional origin languages");
-        }
-        for (DefinitionRef ref : draft.additionalLanguages()) {
-            LanguageDefinition language = catalog.require(ref,LanguageDefinition.class);
-            if (!language.standardChoice() || !languages.add(ref)) {
-                throw new IllegalArgumentException("Unavailable or duplicate origin language");
-            }
-        }
+        draft.classSkills().forEach(ref -> ranks.put(ref,ProficiencyRank.PROFICIENT));
+        Set<DefinitionRef> languages = origin.languages(catalog);
         int hp = Math.max(1,Math.addExact(c.hitDieSides(),CharacterStatistics.abilityModifier(abilities,Ability.CONSTITUTION)));
         return new Preview(draft,abilities,hp,progressionRules.proficiencyBonus(1),startingSpeed,c.savingThrows(),
                 new SkillProficiencies(ranks),languages,features);

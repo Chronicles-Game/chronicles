@@ -100,7 +100,7 @@ public final class FeatureAdvancement {
         }
     }
 
-    private static void checkNumeric(CharacterCatalog catalog,DefinitionRef owner,Optional<Row> old,Row next,
+    static void checkNumeric(CharacterCatalog catalog,DefinitionRef owner,Optional<Row> old,Row next,
                                      AbilityScores scores,List<String> blockers) {
         boolean custom = catalog.sourceOf(owner)==CharacterCatalog.Source.CAMPAIGN_CUSTOM;
         if (custom && !next.numericOnlyAdvancement()) blockers.add("Custom numeric progression not explicitly approved for advancement");
@@ -132,12 +132,16 @@ public final class FeatureAdvancement {
     static Resolution resolve(Preview preview,AbilityScores scores,List<FeatureAcquisition> current,
                               Map<Milestone,Selection> selections) {
         if (!preview.blockers().isEmpty()) throw new IllegalArgumentException(String.join("; ",preview.blockers()));
+        return resolveGrants(preview.grants(), preview.plan().nextLevels().totalLevel(), scores, current, selections);
+    }
+
+    static Resolution resolveGrants(Map<Milestone,FeatureGrantRule> grants, int nextLevel, AbilityScores scores,
+                                    List<FeatureAcquisition> current, Map<Milestone,Selection> selections) {
         selections = Map.copyOf(selections);
         Set<Milestone> required = new HashSet<>();
-        preview.grants().forEach((key,rule) -> { if (rule.requiresSelection()) required.add(key); });
+        grants.forEach((key,rule) -> { if (rule.requiresSelection()) required.add(key); });
         if (!required.equals(selections.keySet())) throw new IllegalArgumentException("Missing or unexpected feature selections");
 
-        int nextLevel = preview.plan().nextLevels().totalLevel();
         Set<DefinitionRef> acquired = new HashSet<>();
         Set<Milestone> existing = new HashSet<>();
         for (var item : current) {
@@ -149,12 +153,12 @@ public final class FeatureAdvancement {
         ChoiceContext context = new ChoiceContext(nextLevel,scores,acquired);
         AbilityScores resulting = scores;
         List<FeatureAcquisition> updated = new ArrayList<>(current);
-        List<Milestone> ordered = preview.grants().keySet().stream().sorted(
+        List<Milestone> ordered = grants.keySet().stream().sorted(
                 Comparator.comparing((Milestone m) -> m.owner().id())
                         .thenComparingInt(Milestone::classLevel).thenComparing(m -> m.feature().id())).toList();
         for (Milestone key : ordered) {
             if (!existing.add(key)) throw new IllegalArgumentException("Feature milestone already acquired");
-            FeatureGrantRule rule = preview.grants().get(key);
+            FeatureGrantRule rule = grants.get(key);
             Selection selection = selections.getOrDefault(key,Selection.none());
             if (rule.abilityIncrease().isPresent()) {
                 if (!selection.options().isEmpty()) throw new IllegalArgumentException("Unexpected group selection");

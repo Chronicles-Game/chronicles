@@ -32,6 +32,7 @@ public final class CharacterState {
     private int level;
     private int maximumHp;
     private Optional<ClassLevels> classLevels = Optional.empty();
+    private Optional<CharacterOrigin> origin = Optional.empty();
     private List<FeatureAcquisition> featureAcquisitions = List.of();
     private ProficiencyState proficiencies = ProficiencyState.empty();
     private Campaign campaign;
@@ -86,6 +87,9 @@ public final class CharacterState {
         state.resources.requireManagedCapacities(CharacterCapacity.managedResources(campaign,catalog,levels,state.abilities));
         FeatureAdvancement.validateSaved(catalog,levels,snapshot.featureAcquisitions());
         snapshot.proficiencies().validateRuntime(catalog,levels,snapshot.featureAcquisitions());
+        snapshot.origin().ifPresent(value -> value.validateRuntime(catalog, levels,
+                snapshot.proficiencies(), snapshot.featureAcquisitions()));
+        state.origin = snapshot.origin();
         state.proficiencies = snapshot.proficiencies();
         state.featureAcquisitions = snapshot.featureAcquisitions();
         state.classLevels = Optional.of(levels);
@@ -96,6 +100,7 @@ public final class CharacterState {
     }
 
     public Optional<ClassLevels> classLevels() { return classLevels; }
+    public Optional<CharacterOrigin> origin() { return origin; }
 
     /** Distinct rights; repeated advancement occurrences do not stack actions. */
     public Set<DefinitionRef> acquiredFeatureRefs() {
@@ -250,10 +255,10 @@ public final class CharacterState {
 
     /** Complete currently supported runtime read/persistence snapshot. */
     public CharacterRuntimeSnapshot runtimeSnapshot() {
-        return new CharacterRuntimeSnapshot(snapshot(), resources.snapshot(),classLevels,featureAcquisitions,proficiencies,profile);
+        return new CharacterRuntimeSnapshot(snapshot(), resources.snapshot(),classLevels,featureAcquisitions,proficiencies,profile,origin);
     }
 
-    /** Base CHR-03-01 projection only; use runtimeSnapshot() to persist resources and the profile.
+    /** Base CHR-03-01 projection only; use runtimeSnapshot() to persist resources, profile and origin.
      * Create only at an explicit boundary; mutations do not call this. */
     public PlayerCharacter snapshot() {
         return new PlayerCharacter(id, campaignId, profile.displayName(), abilities, new HitPoints(maximumHp, currentHp, temporaryHp),

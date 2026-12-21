@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–11)
+# Chronicles — Character System (increments 1–12)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 11 — modifier system |
+| Increment | 12 — character creation assembly |
+| Increment 12 base | 800dcee (increment 11) |
 | Increment 11 base | 884826b (increment 10) |
 | Increment 10 base | 12117a9 (increment 9) |
 | Increment 7 base | c1a2c80 (increment 6 and HP adjustment) |
@@ -1229,3 +1230,125 @@ integration, repeated spell dice suppression, effective ability projection
 and unchanged base scores, scope/duplicate/target validation, dynamic Homebrew
 targets, deterministic immutable results. CS-18 is implemented at engine
 foundation level, not the complete behavior of all effect and rules subsystems.
+
+## Increment 12 — CS-01 Character Creation assembly and origin persistence
+
+Baseline: increment 11, upstream commit `800dcee`.
+
+### Scope
+
+`CharacterCreationPipeline` is a safe level-one assembly and readiness
+service. It reuses the existing authoritative ability generation, origin
+choices, proficiency profiles, feature acquisition and numerical resource
+projection. It does not imply a complete playable official D&D character
+creator before the Feat, Magic, Inventory and origin-effect rule systems are
+available. Existing preview APIs remain compatible.
+
+The 2024 official origin includes a background feat; both class and
+background grant starting equipment/currency. Their unresolved mandatory
+requirements are deliberately blockers, not a silent empty inventory or an
+unearned feature. Official 2024 Basic Rules reference:
+https://www.dndbeyond.com/sources/dnd/br-2024/creating-a-character
+(Determine Origin, Record Your Feat, Choose Starting Equipment).
+
+For Custom D&D, the approved character catalog may contain a versioned
+`EmptyStartingEquipment` declaration for a campaign-custom class or
+background that intentionally grants neither items nor currency.
+Both owners require their explicit policy before an empty inventory can be
+initialized. Strict mode cannot admit such custom definitions, and the
+policy cannot override official class/background identities even in Custom
+mode. Unknown policies and duplicated owners are rejected by catalog
+validation. This is explicit approved custom content, not a player checkbox
+to skip official starting equipment or a grant of currency/items. Nonempty
+equipment packages/purchases remain Inventory System work.
+A custom class or level-one subclass with resource metrics must also have
+an approved versioned `StartingResourcePolicy` covering exactly those keys.
+Each balance is explicitly full or a fixed nonnegative amount (zero is
+permitted). The policy cannot be attached to an official owner and fixed
+amounts above the final calculated capacity are rejected.
+
+### Shared validated origin
+
+`CharacterOrigin` stores exact versioned starting class (and any level-one
+subclass), species, size, background, lineage and lineage spellcasting ability,
+initial class skill selections and the two additional origin languages.
+Selection validation is shared by the original creation preview and origin
+restore. Common is derived from the pinned catalog. Base speed is derived
+from the selected species and lineage rather than duplicated as mutable data.
+Neither narrative profile fields nor catalog display labels grant rules.
+
+`CharacterRuntimeSnapshot` now has optional origin data. All previous
+Java constructors are preserved (legacy snapshots have no known origin,
+rather than fabricated choices). A known origin requires class allocation;
+trusted restore verifies initial class/subclass, size, lineage, skills and
+languages, and rejects absent starting base training or starting feature
+acquisitions, and mismatched initial sources. It does not replay earlier
+dice rolls or every historic proficiency/feature choice against current
+statistics. The save is still trusted, not a public creation request.
+Current runtime state retains one origin; profile edits, combat-resource
+changes and level-up do not rewrite it. A future save migration/DTO must
+persist this field explicitly.
+
+### Preview and finalization
+
+1. Use `CharacterCreationPipeline.preview(campaign,catalog,draft,rolls,progression)`.
+   This validates the initial choices against the exact campaign/catalog and
+   includes the base preview, origin, initial level-one class allocation,
+   proficiency requests, supported feature acquisition rules and structured
+   blockers (`BlockerCode`, owner reference, human-readable reason).
+   `supported()` means that required subsystem paths are supported, NOT that
+   all player choices have been validated yet.
+2. Submit `Request(draft,profile,trainingSelections,featureSelections)`.
+   The server supplies the fresh authorized character UUID, trusted rolled
+   session results (if selected), and custom progression. It must control
+   replay/idempotency, ownership, media references and persistence.
+3. `create` recomputes the preview; it rejects any blocker, unknown/missing
+   training/feature choices or invalid prerequisite. It reuses the existing
+   FeatureAdvancement grant resolution for starting class/subclass features,
+   including a supported single explicit ability increase. Custom numerical
+   rows must be explicitly approved for numeric-only resolution; unsupported
+   numeric choice metrics or starting spellcasting block assembly. Unresolved
+   origin feats, species/lineage traits and missing loadout policies remain
+   blockers. No generic flag can mark unimplemented official requirements
+   as complete.
+4. After resolving all supported choices, compute starting maximum HP and
+   full current HP from the starting hit die and the final Constitution
+   modifier, level 1/XP 0/temporary HP 0. Initialize custom metric resources
+   according to their explicitly approved balance policies and Hit Dice
+   at the calculated level-one capacity. Preserve the
+   profile, exact origin, acquisition ledger, proficiency state and initial
+   class/subclass allocation in a complete snapshot. Restore using the same
+   pinned catalog as the final consistency check. No runtime character
+   escapes on failure.
+
+```java
+var preview = CharacterCreationPipeline.preview(campaign, catalog, draft,
+        trustedRolls, progression);
+if (!preview.supported()) {
+    // Present unmet subsystem requirements; do not start a playable session.
+}
+var request = new CharacterCreationPipeline.Request(draft, profile,
+        trainingSelections, featureSelections);
+var state = CharacterCreationPipeline.create(campaign, catalog, assignedCharacterId,
+        request, trustedRolls, progression); // rejects unresolved requirements
+```
+
+The successful path is verified with intentionally configured approved custom
+definitions containing no unresolved species/background mechanics, explicit
+empty starting loadouts, supported starting grants and explicit resource balance policies.
+No claim is made that any current official class/species/background
+combination can be finalized without the remaining modules. Later rule
+services must replace the corresponding blockers with actual authoritative
+selections/grants and inventory/spell state, not remove validation.
+
+No database migration, public DTO, server session, Godot scene, new D&D
+rules or external dependencies are introduced.
+
+### Verification
+
+Ten new test cases: completed custom creation with final ability/HP/resource
+calculations, origin preservation during level-up/profile changes, official
+blockers in both modes, no official loadout waiver, mandatory choices,
+point-buy/rolled input revalidation, saved-origin checks and legacy
+constructors, explicit custom resource balances and capacity limits, mandatory level-one subclass and persisted grants, and blocked
+custom unresolved traits/spell choices. Existing tests remain unchanged.
