@@ -205,7 +205,13 @@ public final class CharacterCatalog {
                 }
                 case SkillDefinition ignored -> { }
                 case LanguageDefinition ignored -> { }
-                case FeatureDefinition ignored -> { }
+                case FeatureDefinition feature -> feature.grantRule().ifPresent(rule -> {
+                    for (var group : rule.groups()) {
+                        for (var option : group.options()) {
+                            option.prerequisite().requiredFeatures().forEach(ref -> require(ref,FeatureDefinition.class));
+                        }
+                    }
+                });
                 case MulticlassSlotsDefinition ignored -> { }
             }
         }

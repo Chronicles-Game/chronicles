@@ -9,7 +9,7 @@ import java.util.*;
  * Validates an advancement plan using trusted current character state and class allocation.
  * Planning does not commit a level, modify HP, grant abilities or execute effects.
  * Feature choices, grant/recovery policies and stat changes must be resolved before
- * a future atomic runtime level-up command can apply the plan.
+ * CharacterState can atomically apply a supported advancement.
  */
 public final class ClassAdvancement {
     private ClassAdvancement() {}

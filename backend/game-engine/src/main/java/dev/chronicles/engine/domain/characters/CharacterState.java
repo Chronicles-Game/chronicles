@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import dev.chronicles.engine.domain.characters.FeatureAcquisition.*;
 import dev.chronicles.engine.domain.characters.CharacterDefinition.ClassDefinition;
 import dev.chronicles.engine.domain.characters.ClassNumericProgression.Row;
-import dev.chronicles.engine.domain.characters.ClassNumericProgression.Casting;
 
 /**
  * Stable, controlled mutable runtime character. PlayerCharacter remains the immutable
@@ -22,13 +24,14 @@ public final class CharacterState {
     private final UUID id;
     private final UUID campaignId;
     private final String name;
-    private final AbilityScores abilities;
+    private AbilityScores abilities;
     private final Inventory inventory;
     private final ProgressionRules progressionRules;
     private CharacterResources resources;
     private int level;
     private int maximumHp;
     private Optional<ClassLevels> classLevels = Optional.empty();
+    private List<FeatureAcquisition> featureAcquisitions = List.of();
     private Campaign campaign;
     private CharacterCatalog catalog;
     private Optional<CustomProgression> customProgression = Optional.empty();
@@ -78,6 +81,8 @@ public final class CharacterState {
         CharacterState state = new CharacterState(snapshot.character(),
                 ProgressionRules.resolve(campaign.settings(),customProgression),snapshot.resources());
         state.resources.requireManagedCapacities(CharacterCapacity.managedResources(campaign,catalog,levels,state.abilities));
+        FeatureAdvancement.validateSaved(catalog,levels,snapshot.featureAcquisitions());
+        state.featureAcquisitions = snapshot.featureAcquisitions();
         state.classLevels = Optional.of(levels);
         state.campaign = campaign;
         state.catalog = catalog;
@@ -86,6 +91,28 @@ public final class CharacterState {
     }
 
     public Optional<ClassLevels> classLevels() { return classLevels; }
+
+    /** Distinct rights; repeated advancement occurrences do not stack actions. */
+    public Set<DefinitionRef> acquiredFeatureRefs() {
+        return featureAcquisitions.stream().map(a -> a.milestone().feature()).collect(Collectors.toUnmodifiableSet());
+    }
+
+    public List<FeatureAcquisition> featureAcquisitions() { return featureAcquisitions; }
+
+    /** Read-only view: no level, resources, features or HP are changed. */
+    public FeatureAdvancement.Preview previewAdvancement(DefinitionRef targetClass,Optional<DefinitionRef> subclass) {
+        ClassLevels current = classLevels.orElseThrow(() -> new IllegalArgumentException("Missing trusted class allocation"));
+        return FeatureAdvancement.preview(campaign,catalog,snapshot(),current,targetClass,subclass,customProgression);
+    }
+
+    /** Authoritative command: recompute the plan and resolve all supported selections before mutation. */
+    public void advance(int expectedLevel,DefinitionRef targetClass,Optional<DefinitionRef> subclass,
+                        Map<Milestone,Selection> selections) {
+        if (expectedLevel != level) throw new IllegalArgumentException("Stale level-up request");
+        var preview = previewAdvancement(targetClass,subclass);
+        var resolved = FeatureAdvancement.resolve(preview,abilities,featureAcquisitions,selections);
+        commitAdvancement(preview.plan(),resolved.abilities(),resolved.acquisitions());
+    }
 
     public UUID id() { return id; }
     public UUID campaignId() { return campaignId; }
@@ -151,43 +178,36 @@ public final class CharacterState {
         var table = definition.numericProgression().orElseThrow(() -> new IllegalArgumentException("Missing numeric progression"));
         Row previous = table.at(old.level());
         Row next = table.at(old.level()+1);
-        if (!next.numericOnlyAdvancement() || !sameSpellChoices(previous.casting(),next.casting())
-                || !sameNonResourceMetrics(previous,next)) {
+        if (!next.numericOnlyAdvancement() || !FeatureAdvancement.sameSpellChoices(previous.casting(),next.casting())
+                || !FeatureAdvancement.nonResources(previous,abilities).equals(FeatureAdvancement.nonResources(next,abilities))) {
             throw new IllegalArgumentException("Unresolved ability, spell or feature advancement");
         }
+        commitAdvancement(plan,abilities,featureAcquisitions);
+    }
+
+    private void commitAdvancement(ClassAdvancement.Plan plan,AbilityScores nextAbilities,List<FeatureAcquisition> nextFeatures) {
         // All checks and potentially throwing operations precede state mutation.
-        int nextMaximumHp = Math.addExact(maximumHp,plan.fixedBaseHpIncrease());
-        // Preserve the HP fraction, rounded half up. Long arithmetic avoids
-        // overflow and floating-point rounding error for int-sized HP.
-        int nextCurrentHp = Math.toIntExact(((long) currentHp * nextMaximumHp + maximumHp / 2L) / maximumHp);
         int nextLevel = plan.nextLevels().totalLevel();
-        Map<DefinitionRef,Integer> previousCapacities = CharacterCapacity.managedResources(campaign,catalog,current,abilities);
-        Map<DefinitionRef,Integer> nextCapacities = CharacterCapacity.managedResources(campaign,catalog,plan.nextLevels(),abilities);
+        int constitutionDelta = Math.subtractExact(CharacterStatistics.abilityModifier(nextAbilities,Ability.CONSTITUTION),
+                CharacterStatistics.abilityModifier(abilities,Ability.CONSTITUTION));
+        int retroactive = Math.multiplyExact(constitutionDelta,nextLevel);
+        int nextMaximumHp = Math.addExact(Math.addExact(maximumHp,plan.fixedBaseHpIncrease()),retroactive);
+        // Preserve the HP fraction, rounded half up, after all maximum-HP changes.
+        int nextCurrentHp = Math.toIntExact(((long) currentHp * nextMaximumHp + maximumHp / 2L) / maximumHp);
+        Map<DefinitionRef,Integer> previousCapacities = CharacterCapacity.managedResources(campaign,catalog,classLevels.orElseThrow(),abilities);
+        Map<DefinitionRef,Integer> nextCapacities = CharacterCapacity.managedResources(campaign,catalog,plan.nextLevels(),nextAbilities);
         CharacterResources nextResources = resources.expanded(previousCapacities,nextCapacities);
         Optional<ClassLevels> nextAllocation = Optional.of(plan.nextLevels());
+        List<FeatureAcquisition> nextAcquisitions = List.copyOf(nextFeatures);
 
-        // Proportional HP adjustment only; no revival, temporary HP changes, XP consumption or history.
+        // Single runtime character; no revival, automatic rest, or old-state history.
         resources = nextResources;
+        abilities = nextAbilities;
+        featureAcquisitions = nextAcquisitions;
         maximumHp = nextMaximumHp;
         currentHp = nextCurrentHp;
         classLevels = nextAllocation;
         level = nextLevel;
-    }
-
-    private boolean sameNonResourceMetrics(Row before,Row after) {
-        Map<String,Integer> oldValues = new java.util.HashMap<>(before.values(abilities));
-        Map<String,Integer> newValues = new java.util.HashMap<>(after.values(abilities));
-        before.resourceKeys().forEach(oldValues::remove);
-        after.resourceKeys().forEach(newValues::remove);
-        return oldValues.equals(newValues);
-    }
-
-    private static boolean sameSpellChoices(Optional<Casting> before,Optional<Casting> after) {
-        if (before.isEmpty() || after.isEmpty()) return before.isEmpty() && after.isEmpty();
-        Casting a = before.get(), b = after.get();
-        return a.ability() == b.ability() && a.cantrips() == b.cantrips()
-                && a.preparedSpells() == b.preparedSpells() && a.pactSlots().isPresent() == b.pactSlots().isPresent()
-                && b.highestClassSlotLevel() >= a.highestClassSlotLevel();
     }
 
     /** Trusted rule services determine when a resource is granted or recovered. */
@@ -198,7 +218,7 @@ public final class CharacterState {
 
     /** Complete currently supported runtime read/persistence snapshot. */
     public CharacterRuntimeSnapshot runtimeSnapshot() {
-        return new CharacterRuntimeSnapshot(snapshot(), resources.snapshot(),classLevels);
+        return new CharacterRuntimeSnapshot(snapshot(), resources.snapshot(),classLevels,featureAcquisitions);
     }
 
     /** Base CHR-03-01 projection only; use runtimeSnapshot() to persist resources too.

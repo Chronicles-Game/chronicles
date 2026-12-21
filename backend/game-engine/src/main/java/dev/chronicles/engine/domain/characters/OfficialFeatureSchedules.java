@@ -33,7 +33,7 @@ final class OfficialFeatureSchedules {
                         if (key.equals("Ability Score Improvement")) selection = FeatureSelection.ELIGIBLE_FEAT;
                         if (key.equals("Epic Boon")) selection = FeatureSelection.EPIC_BOON_OR_ELIGIBLE_FEAT;
                     }
-                    sink.add(new FeatureDefinition(id,key,kind,selection));
+                    sink.add(new FeatureDefinition(id,key,kind,selection,OfficialAdvancementGrants.forMilestone(id,selection)));
                     return id;
                 }));
             }

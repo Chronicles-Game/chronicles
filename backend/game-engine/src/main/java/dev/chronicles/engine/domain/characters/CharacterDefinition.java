@@ -178,17 +178,28 @@ public sealed interface CharacterDefinition permits SkillDefinition,
         }
     }
 
-    /** Identity and label only. Owning subsystem must implement and validate effects before play. */
+    /** Identity, label and optional explicit acquisition rules. The owning subsystem implements execution. */
     record FeatureDefinition(DefinitionRef ref, String name, FeatureKind kind,
-                             FeatureSelection selection) implements CharacterDefinition {
+                             FeatureSelection selection,Optional<FeatureGrantRule> grantRule) implements CharacterDefinition {
         public FeatureDefinition(DefinitionRef ref, String name, FeatureKind kind) {
-            this(ref,name,kind,FeatureSelection.UNSPECIFIED);
+            this(ref,name,kind,FeatureSelection.UNSPECIFIED,Optional.empty());
+        }
+        public FeatureDefinition(DefinitionRef ref,String name,FeatureKind kind,FeatureSelection selection) {
+            this(ref,name,kind,selection,Optional.empty());
         }
         public FeatureDefinition {
             Objects.requireNonNull(ref,"ref");
             name = DomainValidation.nonBlank(name,"feature name");
             Objects.requireNonNull(kind,"kind");
             Objects.requireNonNull(selection,"selection");
+            Objects.requireNonNull(grantRule,"grantRule");
+            if (grantRule.isPresent() && kind != FeatureKind.CLASS_FEATURE && kind != FeatureKind.SUBCLASS_FEATURE) {
+                throw new IllegalArgumentException("Advancement grant requires a class or subclass feature");
+            }
+            if (grantRule.isPresent() && selection != FeatureSelection.UNSPECIFIED
+                    && (selection != FeatureSelection.ELIGIBLE_FEAT || grantRule.get().abilityIncrease().isEmpty())) {
+                throw new IllegalArgumentException("Feat milestone requires a supported feat resolution");
+            }
             if (selection != FeatureSelection.UNSPECIFIED
                     && kind != FeatureKind.CLASS_FEATURE && kind != FeatureKind.SUBCLASS_FEATURE) {
                 throw new IllegalArgumentException("Feat-selection milestones require a class or subclass feature");

@@ -9,14 +9,25 @@ import java.util.UUID;
 
 /** Deliberate read/persistence snapshot of the currently supported runtime state. */
 public record CharacterRuntimeSnapshot(PlayerCharacter character, List<ResourcePoolSnapshot> resources,
-                                       Optional<ClassLevels> classLevels) {
+                                       Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions) {
     public CharacterRuntimeSnapshot(PlayerCharacter character,List<ResourcePoolSnapshot> resources) {
-        this(character,resources,Optional.empty());
+        this(character,resources,Optional.empty(),List.of());
+    }
+    public CharacterRuntimeSnapshot(PlayerCharacter character,List<ResourcePoolSnapshot> resources,Optional<ClassLevels> classLevels) {
+        this(character,resources,classLevels,List.of());
     }
     public CharacterRuntimeSnapshot {
         Objects.requireNonNull(character,"character");
         resources = List.copyOf(resources);
         Objects.requireNonNull(classLevels,"classLevels");
+        featureAcquisitions = List.copyOf(featureAcquisitions);
+        if (classLevels.isEmpty() && !featureAcquisitions.isEmpty()) {
+            throw new IllegalArgumentException("Feature acquisitions require class allocation");
+        }
+        Set<FeatureAcquisition.Milestone> milestones = new HashSet<>();
+        for (var acquisition : featureAcquisitions) {
+            if (!milestones.add(acquisition.milestone())) throw new IllegalArgumentException("Duplicate acquired milestone");
+        }
         if (classLevels.isPresent() && classLevels.get().totalLevel() != character.progression().level()) {
             throw new IllegalArgumentException("Class allocation does not match saved character level");
         }

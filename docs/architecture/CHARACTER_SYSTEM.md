@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–6)
+# Chronicles — Character System (increments 1–7)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 6 — dynamic spell rank caps and guarded runtime advancement |
+| Increment | 7 — explicit feature grants and supported atomic level-up |
+| Increment 7 base | c1a2c80 (increment 6 and HP adjustment) |
 | Increment 6 base | 6d94dc0 (increment 5) |
 | Increment 5 base | 8eb9015 (increment 4) |
 | Increment 4 base | Increment 3 applied in feature branch |
@@ -29,8 +30,8 @@ exclusive authorized campaign-command execution and coordinate persistence.
 Snapshots are explicitly created at read/save boundaries.
 
 `PlayerCharacter` remains the original base snapshot; `CharacterRuntimeSnapshot`
-also contains resource counters and, from increment 6, an optional class
-allocation. Save/restore this latter type for the
+also contains resource counters, optional class allocation (increment 6), and
+resolved feature acquisitions (increment 7). Save/restore this latter type for the
 currently supported runtime state. The base-only `snapshot()` projection must
 not be used to save resource counters. Old objects are not held by runtime state.
 Loading a saved character naturally constructs a new runtime object.
@@ -726,4 +727,134 @@ if it has already been applied). Then repeat the game-engine test command above.
 git apply --check "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_06_HP.patch"
 git apply "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_06_HP.patch"
 git diff --check
+```
+
+## Increment 7 — explicit grants and supported class advancement
+
+### Acquisition versus execution
+
+A catalog label alone never grants an ability. An optional versioned
+`FeatureDefinition.grantRule()` explicitly declares an acquisition rule.
+An absent rule means unsupported acquisition, not "no choice". An explicit
+empty rule means a choice-free unlock. `FeatureGrantRule.choices(...)`
+reuses the existing `ChoiceGroup`, `ChoiceOption`, `Prerequisite`,
+`ChoiceContext` and `ChoiceResolver`. A selected option is an identity from
+that approved group, not arbitrary client-provided effects. An explicit
+ability-increase rule specifies level minimum, score cap and accepted
+increase patterns. Group selections and ability increases are mutually
+exclusive rule types for now; multiple independent group choices are
+supported, but dependent/ordered selections require an extension.
+
+`OfficialAdvancementGrants` records a conservative reviewed set of
+choice-free class/subclass acquisitions using the existing stable SRD feature
+identities. It includes e.g. Fighter Action Surge, Tactical Mind, Extra
+Attack, Champion Improved Critical and Remarkable Athlete, Monk Slow Fall,
+and selected other martial milestones. A custom feature with an identical
+display name is not an official feature; it must define its own approved
+acquisition policy. The official Ability Score Improvement milestone
+supports only the ASI feat resolution here, with the standard +2 or +1/+1
+patterns, total level 4 or greater, and cap 20 for improved abilities.
+The actual Feat System, other general feats, Epic Boon selection and
+Fighting Style selections are not implemented by this increment. Custom
+definitions may explicitly specify independent level minima, score caps
+and accepted patterns (including values above 20); Strict D&D cannot admit
+those definitions.
+
+The acquired right does not implement its combat, magic, travel or
+conditional effect. E.g. unlock Action Surge plus its projected pool;
+Combat System still checks timing, action eligibility and spending.
+Choice-free existing numeric combat projections (attack count, dice,
+movement bonus) may change, but new weapon mastery, spellbook, invocation
+and other numeric choice counts cannot be silently skipped. New
+spellcasting sources or changes to required known/prepared spell or cantrip
+counts require a later Magic System resolution. Optional replacements
+are not supported here.
+
+### Preview and commit
+
+`CharacterState.previewAdvancement(targetClass, subclass)` uses the existing
+`ClassAdvancement.plan` to derive the exact next class allocation from the
+current trusted state. It returns the plan, supported acquisition rules
+indexed by milestone and blockers. It does not change the character.
+For a subclass unlock, pass the chosen subclass reference; missing or
+unexpected subclass selections are rejected by ClassAdvancement.
+
+`CharacterState.advance(expectedLevel, targetClass, subclass, selections)`
+recomputes everything from the state and pinned catalog, validates the exact
+required selections, applies supported ability increases and commits the
+entire step only after preparing all values and balances. A caller cannot
+submit a pre-approved plan, arbitrary feature list, new ability scores,
+resource capacities or a new HP value. An unexpected selection, duplicate
+milestone, stale level, unsupported mandatory choice, missing data, resource
+conflict or overflow rejects the operation without changing the character.
+Choices use the new total level and abilities/features acquired before this
+step. Dependent same-step choices and multiple ability-increase milestones
+need explicitly ordered resolution. The existing restricted
+`advanceNumeric` path remains available and may not bypass feature milestones.
+
+Maximum HP uses the already agreed fixed base growth; for an increase in
+Constitution modifier it also increases by that modifier difference times
+the new total level. Current HP is then rescaled according to the approved
+Chronicles proportion policy with integer rounding. Temporary HP and XP are
+unchanged, resource capacity recalculations preserve already-spent uses,
+and the same runtime object is updated. All results are calculated before
+any state mutation. For example, a Monk at level 3 with CON 14,
+maximum/current HP 24/12 takes +2 CON at level 4: base growth is 7,
+retroactive growth is 4, resulting HP is 18/35 (17.5 rounded half up).
+The proportional current-HP adjustment is a Chronicles policy, not an
+official rest/healing rule.
+
+### Saved feature acquisitions
+
+`FeatureAcquisition` stores a milestone (owning class/subclass revision,
+class level and feature revision) and resolved selections. It is durable
+character data, not an old character-state or HP history. A repeatable
+milestone can occur at multiple class levels; consumers use distinct
+`acquiredFeatureRefs()` for action entitlement and occurrence selections
+where the rules require them. A grant is not a stacking modifier by itself.
+`CharacterRuntimeSnapshot` persists the acquisition list; restoration
+validates owner allocation, attained level, feature schedule, supported rule
+and option identities/structure. Historical prerequisites are not rerun
+against later scores; the restore input must come from trusted persistence,
+not from the frontend or AI. Legacy snapshots with no acquisition list are
+accepted without inventing earlier grants. Such snapshots (and creation
+previews) are not evidence of a fully initialized playable character.
+Creation finalization must record all origin/class grants and selected
+proficiencies before play.
+
+### Scope and remaining work
+
+This is the first supported standard class/subclass advancement path, not
+complete level-up for all 12 classes and 48 subclasses. Missing mandatory
+feature rules, starting class entry/multiclass proficiency grants, unresolved
+spell and equipment choices, feat selection other than ASI, permanent
+feature stat changes not represented by supported rules, resource retirement
+policies and complete creation remain fail-closed. The choice-free feature
+allowlist must be expanded against the approved 2024 rules and owning
+subsystems. No new dependencies, POM, server API, frontend or storage schema
+changes. Future persistence must serialize the added acquisition data.
+The authoritative application still serializes commands and coordinates
+persistence transactions.
+
+Sources checked for level-up and ASI:
+- https://www.dndbeyond.com/sources/dnd/br-2024/creating-a-character
+- https://www.dndbeyond.com/sources/dnd/br-2024/feats
+- https://www.dndbeyond.com/sources/dnd/br-2024/character-classes
+Only factual rule data/identifiers are represented in code.
+
+Expected game-engine total: 110 tests (99 prior + 11 new grant checks).
+New checks cover official Fighter unlocks, subclass selection, ASI caps and
+repeatability, retroactive CON growth and proportional HP, approved custom
+choices and score caps, resource resizing, restore, spell-choice blockers,
+stale commands and atomic failures. No change to the agreed strict/custom
+campaign settings.
+
+Apply from the **repository root**, after increment 6 and its HP correction:
+```powershell
+git apply --check "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_07.patch"
+git apply "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_07.patch"
+git diff --check
+cd backend
+.\mvnw.cmd -pl game-engine -am clean test
+cd ..
 ```
