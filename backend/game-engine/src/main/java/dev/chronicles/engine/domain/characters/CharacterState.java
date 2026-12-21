@@ -24,7 +24,7 @@ import dev.chronicles.engine.domain.characters.ClassNumericProgression.Row;
 public final class CharacterState {
     private final UUID id;
     private final UUID campaignId;
-    private final String name;
+    private CharacterProfile profile;
     private AbilityScores abilities;
     private final Inventory inventory;
     private final ProgressionRules progressionRules;
@@ -41,10 +41,11 @@ public final class CharacterState {
     private int temporaryHp;
     private long experiencePoints;
 
-    private CharacterState(PlayerCharacter snapshot, ProgressionRules progressionRules, List<ResourcePoolSnapshot> resourceSnapshots) {
+    private CharacterState(PlayerCharacter snapshot, ProgressionRules progressionRules, List<ResourcePoolSnapshot> resourceSnapshots,
+                           CharacterProfile profile) {
         id = snapshot.id();
         campaignId = snapshot.campaignId();
-        name = snapshot.name();
+        this.profile = Objects.requireNonNull(profile, "profile");
         abilities = snapshot.abilities();
         inventory = snapshot.inventory();
         this.progressionRules = progressionRules;
@@ -69,7 +70,7 @@ public final class CharacterState {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(campaign, "campaign").validateCharacter(snapshot.character());
         if (snapshot.classLevels().isPresent()) throw new IllegalArgumentException("Class allocation requires a pinned catalog");
-        return new CharacterState(snapshot.character(), ProgressionRules.resolve(campaign.settings(), customProgression), snapshot.resources());
+        return new CharacterState(snapshot.character(), ProgressionRules.resolve(campaign.settings(), customProgression), snapshot.resources(), snapshot.profile());
     }
 
     /** Restore allocated runtime state using the trusted campaign catalog and explicit saved balances. */
@@ -81,7 +82,7 @@ public final class CharacterState {
         ClassLevels levels = snapshot.classLevels().orElseThrow(() -> new IllegalArgumentException("Missing class allocation"));
         levels.validate(catalog,snapshot.character().progression().level());
         CharacterState state = new CharacterState(snapshot.character(),
-                ProgressionRules.resolve(campaign.settings(),customProgression),snapshot.resources());
+                ProgressionRules.resolve(campaign.settings(),customProgression),snapshot.resources(),snapshot.profile());
         state.resources.requireManagedCapacities(CharacterCapacity.managedResources(campaign,catalog,levels,state.abilities));
         FeatureAdvancement.validateSaved(catalog,levels,snapshot.featureAcquisitions());
         snapshot.proficiencies().validateRuntime(catalog,levels,snapshot.featureAcquisitions());
@@ -135,6 +136,17 @@ public final class CharacterState {
 
     public UUID id() { return id; }
     public UUID campaignId() { return campaignId; }
+
+    public CharacterProfile profile() { return profile; }
+
+    /**
+     * Replace cosmetic data on the same runtime entity after application-level
+     * authorization, media ownership checks and state-version validation.
+     * No mechanical or historical state is changed or retained.
+     */
+    public void updateProfile(CharacterProfile updated) {
+        profile = Objects.requireNonNull(updated, "profile");
+    }
     public int currentHp() { return currentHp; }
     public int maximumHp() { return maximumHp; }
     public int temporaryHp() { return temporaryHp; }
@@ -238,13 +250,13 @@ public final class CharacterState {
 
     /** Complete currently supported runtime read/persistence snapshot. */
     public CharacterRuntimeSnapshot runtimeSnapshot() {
-        return new CharacterRuntimeSnapshot(snapshot(), resources.snapshot(),classLevels,featureAcquisitions,proficiencies);
+        return new CharacterRuntimeSnapshot(snapshot(), resources.snapshot(),classLevels,featureAcquisitions,proficiencies,profile);
     }
 
-    /** Base CHR-03-01 projection only; use runtimeSnapshot() to persist resources too.
+    /** Base CHR-03-01 projection only; use runtimeSnapshot() to persist resources and the profile.
      * Create only at an explicit boundary; mutations do not call this. */
     public PlayerCharacter snapshot() {
-        return new PlayerCharacter(id, campaignId, name, abilities, new HitPoints(maximumHp, currentHp, temporaryHp),
+        return new PlayerCharacter(id, campaignId, profile.displayName(), abilities, new HitPoints(maximumHp, currentHp, temporaryHp),
                 new CharacterProgression(level, experiencePoints), inventory);
     }
 

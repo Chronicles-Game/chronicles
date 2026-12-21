@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–7)
+# Chronicles — Character System (increments 1–10)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 7 — explicit feature grants and supported atomic level-up |
+| Increment | 10 — character profile |
+| Increment 10 base | 12117a9 (increment 9) |
 | Increment 7 base | c1a2c80 (increment 6 and HP adjustment) |
 | Increment 6 base | 6d94dc0 (increment 5) |
 | Increment 5 base | 8eb9015 (increment 4) |
@@ -12,7 +13,7 @@
 | Increment 3 base | fdc70dd (increment 2) |
 | Task status | In Progress — not complete |
 | Branch | feature/chr-03-03-character-system |
-| Date | 2026-12-21 |
+| Date | 2026-12-22 |
 
 ## Design
 
@@ -1031,3 +1032,74 @@ shared profiles, Strict-mode cosmetic extensions and invalid data.
 No new dependency is needed. Full phonotactic rules, localized profiles,
 surnames, titles, lineage/region recommendations, AI-assisted naming,
 server API and Godot UI remain later work.
+
+## Increment 10 — CS-15 Character Profile
+
+Baseline: increment 09, upstream commit `12117a9`.
+
+### Data and ownership
+
+`CharacterProfile` is an immutable value object with a required given name,
+optional family name, optional nonnegative integer age (years), appearance,
+narrative backstory, personality traits, ideals, bonds, flaws, optional
+`portraitMediaId` (UUID, consistent with the existing API concept), and a
+dynamic map of additional text details. A missing age is different from zero;
+there are no species-dependent age limits or age-based bonuses. Optional blank
+text is normalized to absent. Narrative text permits paragraphs; name parts,
+detail labels, and other control characters are structurally validated.
+Additional detail keys are trimmed, case-sensitive and unique after trimming;
+the map is defensively copied and unmodifiable.
+
+The narrative backstory is not the mechanical background definition. Profile
+fields and additional details never grant proficiencies, feats, classes,
+languages, equipment, ability scores, or other mechanics, in either rules
+mode. Portrait references identify media without storing image assets, URLs
+or local file paths in the engine. Existence and campaign/user media access
+must be checked by the authorized application service.
+
+`CharacterState` stores only the current profile (no name field in parallel
+and no profile history). `updateProfile(updated)` replaces its immutable
+cosmetic value after application authorization, media validation and
+state-version checking. Existing gameplay mutation and identity semantics
+are unchanged. `PlayerCharacter` remains the backwards-compatible base
+projection: its name is derived from `profile.displayName()`. The canonical
+`CharacterRuntimeSnapshot` now carries the profile in addition to existing
+mechanical data and rejects discrepancies between the projected name and
+the profile name. Always use the complete runtime snapshot for saving and
+restoring a character.
+
+Legacy Java constructors still work: `CharacterProfile.fromDisplayName`
+preserves the complete existing single name as its given-name value, with no
+guessed surname or invented metadata. Invalid legacy names containing control
+characters must be corrected explicitly. The new complete constructor and
+both runtime restore paths preserve all profile fields. This is a domain
+contract change; save-schema migration/serialization and API DTOs must be
+handled when implementing persistence and transport. No existing database,
+HTTP endpoint or Godot scene is modified by this increment.
+
+### Engine integration
+
+`CharacterProfile.fromDisplayName(proposal.name())` accepts a generated or
+manually supplied name as an initial, otherwise empty profile. To create or
+edit a full profile, construct the immutable value with the selected fields.
+The trusted application supplies that value when restoring the complete
+runtime snapshot or when invoking `state.updateProfile(profile)`. Read
+`state.profile()` for an authorized view and preserve optional fields when
+implementing partial edits. No final level-one creation service or AI context
+projection is introduced here.
+
+Profile data is user-generated narrative content, not system instructions to
+an AI. In multiplayer the future application must expose only explicitly
+authorized profile fields to other players and the Dungeon Master, respect
+hidden backstories, validate user/media ownership, and bound untrusted text
+and request sizes. Raw runtime snapshots are not public DTOs.
+
+### Verification
+
+Seven new check methods and JUnit wrappers cover legacy constructors and
+name preservation, all fields surviving save/restore in both modes, metadata
+updates without changes to identity or mechanical state, profile persistence
+through allocated advancement, integration with name generation, malformed
+data/mismatched snapshots, and immutable independent additional-detail maps.
+No dependencies were added. CS-15 is implemented at engine level; complete
+creation, API, frontend and persistent storage integration remain separate.

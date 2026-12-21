@@ -10,7 +10,14 @@ import java.util.UUID;
 /** Deliberate read/persistence snapshot of the currently supported runtime state. */
 public record CharacterRuntimeSnapshot(PlayerCharacter character, List<ResourcePoolSnapshot> resources,
                                        Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions,
-                                       ProficiencyState proficiencies) {
+                                       ProficiencyState proficiencies, CharacterProfile profile) {
+    /** Legacy source-compatible constructor; retain the full old display name. */
+    public CharacterRuntimeSnapshot(PlayerCharacter character,List<ResourcePoolSnapshot> resources,
+                                    Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions,
+                                    ProficiencyState proficiencies) {
+        this(character, resources, classLevels, featureAcquisitions, proficiencies,
+                CharacterProfile.fromDisplayName(character.name()));
+    }
     public CharacterRuntimeSnapshot(PlayerCharacter character,List<ResourcePoolSnapshot> resources,
                                     Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions) {
         this(character,resources,classLevels,featureAcquisitions,ProficiencyState.empty());
@@ -23,6 +30,10 @@ public record CharacterRuntimeSnapshot(PlayerCharacter character, List<ResourceP
     }
     public CharacterRuntimeSnapshot {
         Objects.requireNonNull(character,"character");
+        Objects.requireNonNull(profile,"profile");
+        if (!character.name().equals(profile.displayName())) {
+            throw new IllegalArgumentException("Character name does not match saved profile");
+        }
         resources = List.copyOf(resources);
         Objects.requireNonNull(classLevels,"classLevels");
         featureAcquisitions = List.copyOf(featureAcquisitions);
