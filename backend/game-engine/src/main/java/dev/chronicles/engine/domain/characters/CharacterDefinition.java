@@ -8,7 +8,8 @@ import java.util.*;
 public sealed interface CharacterDefinition permits SkillDefinition,
         CharacterDefinition.ClassDefinition, CharacterDefinition.SubclassDefinition,
         CharacterDefinition.SpeciesDefinition, CharacterDefinition.LineageDefinition, CharacterDefinition.BackgroundDefinition,
-        CharacterDefinition.LanguageDefinition, CharacterDefinition.FeatureDefinition {
+        CharacterDefinition.LanguageDefinition, CharacterDefinition.FeatureDefinition,
+        CharacterDefinition.MulticlassSlotsDefinition {
     DefinitionRef ref();
     String name();
 
@@ -20,7 +21,15 @@ public sealed interface CharacterDefinition permits SkillDefinition,
     record ClassDefinition(DefinitionRef ref, String name, int hitDieSides, int maximumClassLevel,
                            int subclassLevel, List<Map<Ability,Integer>> multiclassAbilityAlternatives,
                            Set<Ability> savingThrows, int skillChoiceCount, Set<DefinitionRef> skillOptions,
-                           Map<Integer,Set<DefinitionRef>> declaredFeaturesByLevel) implements CharacterDefinition {
+                           Map<Integer,Set<DefinitionRef>> declaredFeaturesByLevel,
+                           Optional<ClassNumericProgression> numericProgression) implements CharacterDefinition {
+        public ClassDefinition(DefinitionRef ref,String name,int hitDieSides,int maximumClassLevel,int subclassLevel,
+                               List<Map<Ability,Integer>> multiclassAbilityAlternatives,Set<Ability> savingThrows,
+                               int skillChoiceCount,Set<DefinitionRef> skillOptions,
+                               Map<Integer,Set<DefinitionRef>> declaredFeaturesByLevel) {
+            this(ref,name,hitDieSides,maximumClassLevel,subclassLevel,multiclassAbilityAlternatives,
+                    savingThrows,skillChoiceCount,skillOptions,declaredFeaturesByLevel,Optional.empty());
+        }
         public ClassDefinition {
             Objects.requireNonNull(ref,"ref");
             name = DomainValidation.nonBlank(name,"class name");
@@ -38,6 +47,8 @@ public sealed interface CharacterDefinition permits SkillDefinition,
                 throw new IllegalArgumentException("Invalid starting class skill count");
             }
             declaredFeaturesByLevel = copyFeatureSchedule(declaredFeaturesByLevel,1,maximumClassLevel);
+            Objects.requireNonNull(numericProgression,"numericProgression");
+            numericProgression.ifPresent(p -> p.requireCoverage(1,maximumClassLevel));
         }
         /** OR between alternatives, AND between abilities inside one alternative.
          * This is one prerequisite predicate, not a complete level-up authorization. */
@@ -49,12 +60,38 @@ public sealed interface CharacterDefinition permits SkillDefinition,
     }
 
     record SubclassDefinition(DefinitionRef ref, String name, DefinitionRef parentClass,
-                              Map<Integer,Set<DefinitionRef>> declaredFeaturesByLevel) implements CharacterDefinition {
+                              Map<Integer,Set<DefinitionRef>> declaredFeaturesByLevel,
+                              Optional<ClassNumericProgression> numericProgression) implements CharacterDefinition {
+        public SubclassDefinition(DefinitionRef ref,String name,DefinitionRef parentClass,
+                                  Map<Integer,Set<DefinitionRef>> declaredFeaturesByLevel) {
+            this(ref,name,parentClass,declaredFeaturesByLevel,Optional.empty());
+        }
         public SubclassDefinition {
             Objects.requireNonNull(ref,"ref");
             name = DomainValidation.nonBlank(name,"subclass name");
             Objects.requireNonNull(parentClass,"parentClass");
             declaredFeaturesByLevel = copyFeatureSchedule(declaredFeaturesByLevel,1,Integer.MAX_VALUE);
+            Objects.requireNonNull(numericProgression,"numericProgression");
+        }
+    }
+
+    /** One optional approved shared slot table per Custom D&D ruleset.
+     * Entry zero represents effective caster level 1 (zero is always no slots).
+     * No extrapolation beyond its explicit coverage.
+     */
+    record MulticlassSlotsDefinition(DefinitionRef ref,String name,List<ClassNumericProgression.SpellSlots> levels)
+            implements CharacterDefinition {
+        public MulticlassSlotsDefinition {
+            Objects.requireNonNull(ref,"ref");
+            name = DomainValidation.nonBlank(name,"multiclass slot table name");
+            levels = List.copyOf(levels);
+            if(levels.isEmpty()) throw new IllegalArgumentException("Empty multiclass slot table");
+        }
+        public ClassNumericProgression.SpellSlots at(int effectiveLevel) {
+            if(effectiveLevel<1 || effectiveLevel>levels.size()) {
+                throw new IllegalArgumentException("Shared spell slots not defined at that effective level");
+            }
+            return levels.get(effectiveLevel-1);
         }
     }
 

@@ -138,7 +138,16 @@ public final class CharacterCatalog {
         return SrdCharacterCatalog.ref("language","Common");
     }
 
+    ClassNumericProgression.SpellSlots multiclassSlots(int effectiveLevel) {
+        List<MulticlassSlotsDefinition> custom = definitions(MulticlassSlotsDefinition.class);
+        return custom.isEmpty() ? OfficialNumericProgression.fullCasterSlots(effectiveLevel)
+                : custom.getFirst().at(effectiveLevel);
+    }
+
     private void validateReferences() {
+        if(definitions(MulticlassSlotsDefinition.class).size()>1) {
+            throw new IllegalArgumentException("Multiple shared multiclass slot tables");
+        }
         for (CharacterDefinition definition : definitions.values()) {
             switch (definition) {
                 case ClassDefinition c -> {
@@ -152,6 +161,16 @@ public final class CharacterCatalog {
                 case SubclassDefinition s -> {
                     ClassDefinition c = require(s.parentClass(),ClassDefinition.class);
                     if (c.subclassLevel() == 0) throw new IllegalArgumentException("Class does not allow subclasses");
+                    s.numericProgression().ifPresent(p -> {
+                        p.requireCoverage(c.subclassLevel(),c.maximumClassLevel());
+                        c.numericProgression().ifPresent(base -> {
+                            for (var row : p.rows()) {
+                                if (row.casting().isPresent() && base.at(row.level()).casting().isPresent()) {
+                                    throw new IllegalArgumentException("Ambiguous class and subclass casting tables");
+                                }
+                            }
+                        });
+                    });
                     s.declaredFeaturesByLevel().forEach((level,refs) -> {
                         if (level < c.subclassLevel() || level > c.maximumClassLevel()) {
                             throw new IllegalArgumentException("Subclass feature outside allowed class levels");
@@ -171,6 +190,7 @@ public final class CharacterCatalog {
                 case SkillDefinition ignored -> { }
                 case LanguageDefinition ignored -> { }
                 case FeatureDefinition ignored -> { }
+                case MulticlassSlotsDefinition ignored -> { }
             }
         }
     }

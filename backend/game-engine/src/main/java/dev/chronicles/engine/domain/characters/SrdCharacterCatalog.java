@@ -146,7 +146,8 @@ final class SrdCharacterCatalog {
             schedule.put(1,List.of(firstLevelFeatures));
             definitions.add(new ClassDefinition(id,name,sides,20,3,multiclass,saves,skillCount,skills,
                     OfficialFeatureSchedules.resolve(schedule,FeatureKind.CLASS_FEATURE,
-                            key -> ref("feature","class:" + name + ":" + key),definitions)));
+                            key -> ref("feature","class:" + name + ":" + key),definitions),
+                    Optional.of(OfficialNumericProgression.forClass(name))));
             definitions.add(new SubclassDefinition(ref("subclass",name + ":" + subclass),subclass,id,
                     OfficialFeatureSchedules.resolve(OfficialFeatureSchedules.srdSubclass(subclass),FeatureKind.SUBCLASS_FEATURE,
                             key -> ref("feature","subclass:" + name + ":" + subclass + ":" + key),definitions)));

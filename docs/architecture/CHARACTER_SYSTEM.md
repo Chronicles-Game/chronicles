@@ -1,15 +1,16 @@
-# Chronicles — Character System (increments 1–4)
+# Chronicles — Character System (increments 1–5)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 4 — level-indexed class/subclass milestones and feat selection |
+| Increment | 5 — numeric class progression and spellcasting capacity |
+| Increment 5 base | 8eb9015 (increment 4) |
 | Increment 4 base | Increment 3 applied in feature branch |
 | Increment 3 base | fdc70dd (increment 2) |
 | Task status | In Progress — not complete |
 | Branch | feature/chr-03-03-character-system |
-| Date | 2026-12-20 |
+| Date | 2026-12-21 |
 
 ## Design
 
@@ -478,3 +479,134 @@ git status --short
 ```
 
 CHR-03-03 stays In Progress.
+
+## Increment 5 — numeric character capacity
+
+Previous increment descriptions are historical. All 12 base classes have a
+consecutive immutable numeric table for levels 1–20. This is a projection of
+**base capacities**, not the amount currently available or a complete list of
+executable effects. The two PHB subclass Spellcasting tables (Eldritch Knight
+and Arcane Trickster) cover class levels 3–20. Other subclass feature-specific
+numeric effects remain separate work.
+
+### ClassNumericProgression
+
+A class definition can carry a numeric table, covering every level from 1
+through its own maximum. A subclass may declare an additional table covering
+every level from subclass unlock through parent cap. Missing custom class
+tables are accepted by previous metadata-only contracts but rejected by the
+numeric projection (absence is not equivalent to no resources or spellcasting).
+A subclass without a declared numeric table contributes no numeric override.
+Oversized or incomplete tables, negative capacities, duplicate metric keys,
+and overlapping class and subclass casting tables are rejected. Each metric
+key is scoped to the owning class/subclass definition; matching an official
+display label does not imply a rule. Modifier-dependent use counts support the
+explicit rule max(1, ability modifier); no arbitrary scripts.
+
+| Class | Projected numeric values |
+|---|---|
+| Barbarian | rage uses and damage bonus, weapon mastery choices, base Attack-action count |
+| Bard | inspiration die, uses from Charisma, cantrips, prepared spells, spell slots |
+| Cleric | Channel Divinity, cantrips, prepared spells, spell slots |
+| Druid | Wild Shape uses, cantrips, prepared spells, spell slots |
+| Fighter | Second Wind, Action Surge, Indomitable, weapon mastery, base Attack-action count |
+| Monk | Focus Points, Martial Arts die, unarmored movement bonus, base Attack-action count |
+| Paladin | Lay on Hands, Channel Divinity, Weapon Mastery, base Attack-action count, prepared spells, slots |
+| Ranger | Favored Enemy, Weapon Mastery, base Attack-action count, prepared spells, slots |
+| Rogue | Sneak Attack dice count and sides, Weapon Mastery |
+| Sorcerer | Sorcery Points, Metamagic choices, Innate Sorcery uses, cantrips, prepared spells, slots |
+| Warlock | invocation count, cantrips, prepared spells, Mystic Arcanum choice count, Pact Magic quantity and rank |
+| Wizard | cantrips, prepared spells, slots, baseline spellbook spells from class advancement |
+
+Metrics are declared base numbers; weapon mastery and feature choice lists,
+actual spells and spellbook content, conditions for attack count/speed,
+subclass resources, additional spell grants, feat effects, resource recovery
+and live character mutations are not implemented here. A number such as
+Attack-action count does not authorize an extra attack from multiple
+classes. The future Combat System must implement the non-stacking and
+activation rules. The Wizard's spellbook count is a baseline from class
+level, not a maximum or evidence that the current book contains those spells.
+
+### CharacterCapacity.project
+
+Pure Java projection from an already validated or planned class allocation:
+
+```java
+CharacterCapacity.Result capacity = CharacterCapacity.project(
+        campaign, catalog, plan.nextLevels(), character.abilities());
+```
+
+The caller supplies authoritative campaign/catalog/character ability data;
+the projection verifies catalog scope, the campaign cap and class/subclass
+level allocations. Use the existing ClassAdvancement plan for XP and level
+authorization; projection alone is not authorization to change the state.
+The result retains per-class metrics and subclass metrics separately, not
+an indiscriminately accumulated resource map.
+
+Each spellcasting source has an independent spellcasting ability, base
+cantrip/prepared spell counts and highest class slot rank. This must not
+be replaced by the highest slot rank of the multiclass character. For
+ordinary Spellcasting from one source, its own slot table is used. From
+two or more sources, contributions are added: official full-caster levels,
+half-caster levels rounded up, and third-caster levels rounded down.
+The shared slot table is resolved for that effective level. Pact Magic is
+separate and contributes zero ordinary levels. Pact slots are retained
+by class ID. The projection cannot authorize a spell merely because a
+higher rank of slot is present. Actual prepared-spell choices, sources,
+upcasting, use of pact slots for eligible spells and recovery come later.
+
+For example, Ranger 3 / Sorcerer 3 has effective caster level 5 and shared
+slots 4/3/2 of ranks 1/2/3 respectively. The Ranger's own class table
+still permits only level-1 spells, and the Sorcerer's class table permits
+up to level 2. Warlock 3 / Wizard 2 has three ordinary rank-1 slots and two
+separate rank-2 pact slots. These are capacities, not currently unspent slots.
+
+### Custom D&D
+
+An approved custom class/subclass is able to define explicit fixed and
+modifier-based metrics, its own spellcasting rows and effective caster
+contributions, with any supported class cap. No inference by custom class
+name is performed. One optional versioned `MulticlassSlotsDefinition`
+in the approved campaign bundle defines a custom shared slot table.
+Without such a table the official shared table covers effective levels 1–20;
+above its coverage the projection fails rather than extrapolating. With a
+valid custom table it supports effective caster levels beyond 20. The custom
+table applies for the entire campaign; multiple definitions are rejected.
+Strict D&D rejects such bundles under the existing policy.
+All slot tables presently support spell ranks 1–9. Rules beyond that,
+multiple casting modes inside one class, and other special casting
+mechanics need explicit extensions if agreed. This does not restrict
+the user-defined maximum character level of a validated Custom campaign.
+
+### Verification and sources
+
+- SRD 5.2.1 class tables and Multiclass Spellcaster table: see attribution
+  above, pp. 26–82. D&D Beyond 2024 character-creation multiclass rules:
+  https://www.dndbeyond.com/sources/dnd/br-2024/creating-a-character
+- Third-caster tables: PHB 2024 reference entries for Eldritch Knight
+  and Arcane Trickster on the Roll20 Compendium, cross-checked against
+  independent table summaries. Only factual numeric representations.
+
+Expected game-engine tests: 88 (78 previous + 10 new capacity checks).
+New checks cover complete official level coverage, martial and spellcasting
+capacity milestones, multiclass calculations, explicit Custom D&D tables
+beyond level 20, invalid/missing data, subclass table validation, and pure
+advance projection without modifying the existing character.
+No POM, external dependency or API changes.
+
+From the repository root, with increment 4 applied:
+```powershell
+git status
+git apply --check "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_05.patch"
+git apply "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_05.patch"
+git diff --check
+cd backend
+.\mvnw.cmd -pl game-engine -am clean test
+.\mvnw.cmd clean verify
+cd ..
+```
+
+The runtime still needs atomic level-up with class allocation, feature choice
+and grant resolution, ability changes, HP/Hit Dice and resource resizing
+policies; this increment does not modify CharacterState. CHR-03-03 remains
+In Progress.

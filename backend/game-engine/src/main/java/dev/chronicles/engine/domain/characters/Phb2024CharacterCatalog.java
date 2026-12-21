@@ -74,7 +74,8 @@ final class Phb2024CharacterCatalog {
             for (String name : names) {
                 definitions.add(new SubclassDefinition(ref("subclass",parent + ":" + name),name,classRef,
                         OfficialFeatureSchedules.resolve(OfficialFeatureSchedules.phbSubclass(name),FeatureKind.SUBCLASS_FEATURE,
-                                key -> ref("feature","subclass:" + parent + ":" + name + ":" + key),definitions)));
+                                key -> ref("feature","subclass:" + parent + ":" + name + ":" + key),definitions),
+                        OfficialNumericProgression.forSubclass(name)));
             }
         }
 
