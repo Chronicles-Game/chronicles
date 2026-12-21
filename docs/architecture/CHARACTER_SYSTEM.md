@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–10)
+# Chronicles — Character System (increments 1–11)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 10 — character profile |
+| Increment | 11 — modifier system |
+| Increment 11 base | 884826b (increment 10) |
 | Increment 10 base | 12117a9 (increment 9) |
 | Increment 7 base | c1a2c80 (increment 6 and HP adjustment) |
 | Increment 6 base | 6d94dc0 (increment 5) |
@@ -1103,3 +1104,128 @@ through allocated advancement, integration with name generation, malformed
 data/mismatched snapshots, and immutable independent additional-detail maps.
 No dependencies were added. CS-15 is implemented at engine level; complete
 creation, API, frontend and persistent storage integration remain separate.
+
+## Increment 11 — CS-18 Modifier System
+
+Baseline: increment 10, upstream commit `884826b`.
+
+### Ownership and contracts
+
+The new `characters.modifiers` package is a pure resolution layer; it does not
+grant or consume an effect, equip an item, alter HP or base ability scores,
+track expiration, change resource capacities, execute a spell or feat, or
+roll dice. Permanent and temporary contributions use the same computation;
+their owners provide only currently effective applications (including
+applications temporarily suppressed by overlapping stronger effects).
+Application services must validate the source, definition version, active
+lifetime, acquisition, ownership, target, rule profile and authorization,
+then construct trusted source bundles. Neither player nor AI input is an
+authoritative candidate list. The new package has no dependencies.
+
+- `ModifierTarget` is a stable typed key: scalar VALUE or D20 test. Common
+  values include ability scores, AC and walking speed; the owner supplies
+  the correct base and can define additional keys. D20 queries include the
+  common D20 target automatically, and the owning rule selects relevant
+  specific targets (such as ability check, attack, save, skill, initiative,
+  or custom context). One scalar query has exactly one target; roll queries
+  may combine broad and narrow D20 targets.
+- `ModifierSource` identifies the campaign, affected entity, unique active
+  application, kind and versioned definition. The source kind SPELL is
+  used even when the ongoing application is stored as an active effect of
+  that spell. Duplicate application IDs, unknown target scope and explicitly
+  HOMEBREW sources in Strict mode fail before calculation. Catalog approval
+  and actual provenance of every source remain upstream responsibilities.
+- `ModifierCondition` uses structured trusted fact keys: all required facts
+  present and all forbidden facts absent. Contradictory conditions fail.
+  No arbitrary scripts, client-supplied truth values or unverified AI decisions.
+- `Modifier` supports numeric ADD, SET_BASE, MINIMUM and MAXIMUM operations,
+  Advantage/Disadvantage contributions and signed extra D20 dice. Each
+  contribution is identified within its source application. Roll-targeted
+  numeric operations are additive; base replacement and bounds do not
+  change rolled die faces or success criteria.
+
+### Selection and numeric semantics
+
+1. Within a spell definition identity, only the strongest active application
+   contributes; for equal potency the later application wins. Definition
+   revisions do not create a different spell identity. The owning spell
+   service supplies the comparison potency and authoritative application
+   order; the resolver must not guess strength from arbitrary numeric amounts.
+   For other sources an explicit exclusive group is optional; independent
+   eligible sources stack. Group winners are complete applications, selected
+   before filtering target keys or conditions. This avoids taking the
+   strongest component of multiple non-stacking applications. The weaker
+   source can contribute again once the stronger one is no longer supplied.
+2. After source selection, matching targets and conditions are evaluated.
+   The scalar protocol applies a highest-priority base replacement, then
+   sums signed additions, then applies explicit lower/upper bounds. This is
+   a supported representation of resolved rule contributions, not a universal
+   claimed ordering for all D&D effects. Owners must select their actual
+   base formulas and explicit rules before constructing contributions. Equal
+   highest priority with different values, inconsistent bounds, ambiguous
+   equal potency/order, duplicate source IDs and numerical overflow are
+   rejected; no silent arbitrary winner or truncation.
+3. D20 Advantage and Disadvantage are independently present/absent, and
+   cancel when both present. Multiple sources do not multiply the number of
+   primary D20s. Signed extra dice are returned as descriptors with source
+   provenance and are not rolled until DiceService is called.
+
+The selection result contains immutable eligible contributions and
+suppressed source identities. Eligible contributions can include non-binding
+bounds and lower-priority base replacements; they are not a claim that each
+one changed the final value. Separate spell IDs may combine subject to the
+owning rule. Exclusive groups, potency and priorities must be determined by
+resolved rules; no automatic blanket policies for every equipment or effect
+identity. Modifiers use Java int scalar values, with wider intermediate sums
+and overflow rejection unless an explicit bound limits the result.
+
+Official rule references (2024 Basic Rules, not copied rules text):
+https://www.dndbeyond.com/sources/dnd/br-2024/spells
+(Combining Spell Effects)
+https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game
+(Advantage/Disadvantage and D20 Tests)
+
+### Integration
+
+Existing CharacterStatistics base methods remain source-compatible.
+`effectiveAbilityScore` computes a contextual projection without mutating
+base AbilityScores. It rejects a nonpositive result because score collapse
+requires its owning rule/mechanical resolution. `resolveD20` takes the
+chosen ability, one already resolved proficiency rank, proficiency bonus,
+context and active bundles. It incorporates the effective ability score
+and all eligible roll contributions without consuming dice. The caller
+supplies the applicable specific targets and contextual facts.
+
+```java
+var result = CharacterStatistics.resolveD20(scores, chosenAbility,
+        proficiencyBonus, chosenRank, context,
+        Set.of(ModifierTarget.ABILITY_CHECK), activeBundles);
+var roll = diceService.rollD20(result.rollMode(),
+        result.extraDiceTerms(), result.rollModifiers());
+```
+
+For a scalar, resolve the correct base using the owning rules:
+
+```java
+var effective = ModifierResolver.resolve(context, baseArmorClass,
+        Set.of(ModifierTarget.ARMOR_CLASS), activeBundles);
+int armorClass = effective.value();
+```
+
+No active modifier ledger is persisted yet; collecting and expiring active
+spell/feat/item/condition applications, calculating contextual proficiency
+eligibility, alternative AC formulas, actual movement and HP/resource effects,
+multipliers, more complicated replacement/ordering semantics, and contextual
+passive checks are deferred to their owning modules. The generic resolver
+cannot authorize these rules merely by receiving a structurally valid bundle.
+No API, Godot UI, database or existing dice contract is changed.
+
+### Verification
+
+Eleven new checks and JUnit wrappers: independent additions, entire-source
+non-stacking and recency for spells, exclusive groups, contextual facts,
+base precedence and bounds/overflow, Advantage/Disadvantage and actual DiceService
+integration, repeated spell dice suppression, effective ability projection
+and unchanged base scores, scope/duplicate/target validation, dynamic Homebrew
+targets, deterministic immutable results. CS-18 is implemented at engine
+foundation level, not the complete behavior of all effect and rules subsystems.
