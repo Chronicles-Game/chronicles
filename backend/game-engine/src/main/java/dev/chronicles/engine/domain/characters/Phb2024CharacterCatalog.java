@@ -53,6 +53,7 @@ final class Phb2024CharacterCatalog {
         b.background("Sailor",Set.of(STRENGTH,DEXTERITY,WISDOM),"Tavern Brawler","Acrobatics","Perception");
         b.background("Scribe",Set.of(DEXTERITY,INTELLIGENCE,WISDOM),"Skilled","Investigation","Perception");
         b.background("Wayfarer",Set.of(DEXTERITY,WISDOM,CHARISMA),"Lucky","Insight","Stealth");
+        b.definitions.addAll(OfficialTrainingCatalog.backgrounds(b.definitions));
         return List.copyOf(b.definitions);
     }
 

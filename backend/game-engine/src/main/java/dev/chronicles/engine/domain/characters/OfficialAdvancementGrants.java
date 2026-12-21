@@ -21,7 +21,10 @@ final class OfficialAdvancementGrants {
             "class:Monk:Stunning Strike","subclass:Monk:Warrior of the Open Hand:Open Hand Technique",
             "class:Barbarian:Danger Sense","class:Barbarian:Reckless Attack","class:Barbarian:Extra Attack",
             "class:Barbarian:Fast Movement","class:Rogue:Cunning Action","class:Rogue:Steady Aim",
-            "class:Rogue:Uncanny Dodge","class:Rogue:Evasion","class:Rogue:Reliable Talent"
+            "class:Rogue:Uncanny Dodge","class:Rogue:Evasion","class:Rogue:Reliable Talent",
+            "class:Rogue:Expertise","class:Rogue:Thieves' Cant","class:Rogue:Sneak Attack","class:Rogue:Slippery Mind",
+            "class:Bard:Expertise","class:Ranger:Expertise","class:Ranger:Deft Explorer",
+            "class:Wizard:Scholar","class:Druid:Druidic","class:Monk:Martial Arts","class:Monk:Unarmored Defense"
     ).stream().map(key -> SrdCharacterCatalog.ref("feature",key)).collect(Collectors.toUnmodifiableSet());
 
     static Optional<FeatureGrantRule> forMilestone(DefinitionRef ref,FeatureSelection selection) {

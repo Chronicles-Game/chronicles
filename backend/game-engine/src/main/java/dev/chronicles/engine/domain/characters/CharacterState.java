@@ -5,6 +5,7 @@ import dev.chronicles.engine.domain.inventory.Inventory;
 import dev.chronicles.engine.domain.common.DefinitionRef;
 import java.util.Objects;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.Map;
@@ -32,6 +33,7 @@ public final class CharacterState {
     private int maximumHp;
     private Optional<ClassLevels> classLevels = Optional.empty();
     private List<FeatureAcquisition> featureAcquisitions = List.of();
+    private ProficiencyState proficiencies = ProficiencyState.empty();
     private Campaign campaign;
     private CharacterCatalog catalog;
     private Optional<CustomProgression> customProgression = Optional.empty();
@@ -82,6 +84,8 @@ public final class CharacterState {
                 ProgressionRules.resolve(campaign.settings(),customProgression),snapshot.resources());
         state.resources.requireManagedCapacities(CharacterCapacity.managedResources(campaign,catalog,levels,state.abilities));
         FeatureAdvancement.validateSaved(catalog,levels,snapshot.featureAcquisitions());
+        snapshot.proficiencies().validateRuntime(catalog,levels,snapshot.featureAcquisitions());
+        state.proficiencies = snapshot.proficiencies();
         state.featureAcquisitions = snapshot.featureAcquisitions();
         state.classLevels = Optional.of(levels);
         state.campaign = campaign;
@@ -98,20 +102,35 @@ public final class CharacterState {
     }
 
     public List<FeatureAcquisition> featureAcquisitions() { return featureAcquisitions; }
+    public ProficiencyState proficiencies() { return proficiencies; }
 
     /** Read-only view: no level, resources, features or HP are changed. */
     public FeatureAdvancement.Preview previewAdvancement(DefinitionRef targetClass,Optional<DefinitionRef> subclass) {
         ClassLevels current = classLevels.orElseThrow(() -> new IllegalArgumentException("Missing trusted class allocation"));
-        return FeatureAdvancement.preview(campaign,catalog,snapshot(),current,targetClass,subclass,customProgression);
+        var preview = FeatureAdvancement.preview(campaign,catalog,snapshot(),current,targetClass,subclass,customProgression);
+        if (proficiencies.grants().isEmpty() && preview.trainingRequests().stream().anyMatch(r ->
+                r.source().phase()==TrainingProfile.Phase.MULTICLASS)) {
+            var blockers = new ArrayList<>(preview.blockers());
+            blockers.add("Legacy character requires validated initial proficiency data");
+            return new FeatureAdvancement.Preview(preview.plan(),preview.grants(),blockers,preview.trainingRequests());
+        }
+        return preview;
     }
 
     /** Authoritative command: recompute the plan and resolve all supported selections before mutation. */
     public void advance(int expectedLevel,DefinitionRef targetClass,Optional<DefinitionRef> subclass,
                         Map<Milestone,Selection> selections) {
+        advance(expectedLevel,targetClass,subclass,selections,Map.of());
+    }
+
+    public void advance(int expectedLevel,DefinitionRef targetClass,Optional<DefinitionRef> subclass,
+                        Map<Milestone,Selection> selections,Map<DefinitionRef,List<DefinitionRef>> trainingChoices) {
         if (expectedLevel != level) throw new IllegalArgumentException("Stale level-up request");
         var preview = previewAdvancement(targetClass,subclass);
         var resolved = FeatureAdvancement.resolve(preview,abilities,featureAcquisitions,selections);
-        commitAdvancement(preview.plan(),resolved.abilities(),resolved.acquisitions());
+        var nextTraining = ProficiencySystem.resolve(catalog,proficiencies,preview.trainingRequests(),trainingChoices);
+        nextTraining.validateRuntime(catalog,preview.plan().nextLevels(),resolved.acquisitions());
+        commitAdvancement(preview.plan(),resolved.abilities(),resolved.acquisitions(),nextTraining);
     }
 
     public UUID id() { return id; }
@@ -182,10 +201,10 @@ public final class CharacterState {
                 || !FeatureAdvancement.nonResources(previous,abilities).equals(FeatureAdvancement.nonResources(next,abilities))) {
             throw new IllegalArgumentException("Unresolved ability, spell or feature advancement");
         }
-        commitAdvancement(plan,abilities,featureAcquisitions);
+        commitAdvancement(plan,abilities,featureAcquisitions,proficiencies);
     }
 
-    private void commitAdvancement(ClassAdvancement.Plan plan,AbilityScores nextAbilities,List<FeatureAcquisition> nextFeatures) {
+    private void commitAdvancement(ClassAdvancement.Plan plan,AbilityScores nextAbilities,List<FeatureAcquisition> nextFeatures,ProficiencyState nextTraining) {
         // All checks and potentially throwing operations precede state mutation.
         int nextLevel = plan.nextLevels().totalLevel();
         int constitutionDelta = Math.subtractExact(CharacterStatistics.abilityModifier(nextAbilities,Ability.CONSTITUTION),
@@ -204,6 +223,7 @@ public final class CharacterState {
         resources = nextResources;
         abilities = nextAbilities;
         featureAcquisitions = nextAcquisitions;
+        proficiencies = nextTraining;
         maximumHp = nextMaximumHp;
         currentHp = nextCurrentHp;
         classLevels = nextAllocation;
@@ -218,7 +238,7 @@ public final class CharacterState {
 
     /** Complete currently supported runtime read/persistence snapshot. */
     public CharacterRuntimeSnapshot runtimeSnapshot() {
-        return new CharacterRuntimeSnapshot(snapshot(), resources.snapshot(),classLevels,featureAcquisitions);
+        return new CharacterRuntimeSnapshot(snapshot(), resources.snapshot(),classLevels,featureAcquisitions,proficiencies);
     }
 
     /** Base CHR-03-01 projection only; use runtimeSnapshot() to persist resources too.

@@ -9,7 +9,12 @@ import java.util.UUID;
 
 /** Deliberate read/persistence snapshot of the currently supported runtime state. */
 public record CharacterRuntimeSnapshot(PlayerCharacter character, List<ResourcePoolSnapshot> resources,
-                                       Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions) {
+                                       Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions,
+                                       ProficiencyState proficiencies) {
+    public CharacterRuntimeSnapshot(PlayerCharacter character,List<ResourcePoolSnapshot> resources,
+                                    Optional<ClassLevels> classLevels,List<FeatureAcquisition> featureAcquisitions) {
+        this(character,resources,classLevels,featureAcquisitions,ProficiencyState.empty());
+    }
     public CharacterRuntimeSnapshot(PlayerCharacter character,List<ResourcePoolSnapshot> resources) {
         this(character,resources,Optional.empty(),List.of());
     }
@@ -21,7 +26,8 @@ public record CharacterRuntimeSnapshot(PlayerCharacter character, List<ResourceP
         resources = List.copyOf(resources);
         Objects.requireNonNull(classLevels,"classLevels");
         featureAcquisitions = List.copyOf(featureAcquisitions);
-        if (classLevels.isEmpty() && !featureAcquisitions.isEmpty()) {
+        Objects.requireNonNull(proficiencies,"proficiencies");
+        if (classLevels.isEmpty() && (!featureAcquisitions.isEmpty() || !proficiencies.grants().isEmpty())) {
             throw new IllegalArgumentException("Feature acquisitions require class allocation");
         }
         Set<FeatureAcquisition.Milestone> milestones = new HashSet<>();

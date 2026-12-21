@@ -9,7 +9,7 @@ public sealed interface CharacterDefinition permits SkillDefinition,
         CharacterDefinition.ClassDefinition, CharacterDefinition.SubclassDefinition,
         CharacterDefinition.SpeciesDefinition, CharacterDefinition.LineageDefinition, CharacterDefinition.BackgroundDefinition,
         CharacterDefinition.LanguageDefinition, CharacterDefinition.FeatureDefinition,
-        CharacterDefinition.MulticlassSlotsDefinition {
+        CharacterDefinition.MulticlassSlotsDefinition, TrainingDefinition, TrainingProfile {
     DefinitionRef ref();
     String name();
 

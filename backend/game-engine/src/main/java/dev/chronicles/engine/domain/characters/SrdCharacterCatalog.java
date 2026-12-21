@@ -95,6 +95,7 @@ final class SrdCharacterCatalog {
         b.background("Criminal",Set.of(DEXTERITY,CONSTITUTION,INTELLIGENCE),"Alert","Sleight of Hand","Stealth");
         b.background("Sage",Set.of(CONSTITUTION,INTELLIGENCE,WISDOM),"Magic Initiate (Wizard)","Arcana","History");
         b.background("Soldier",Set.of(STRENGTH,DEXTERITY,CONSTITUTION),"Savage Attacker","Athletics","Intimidation");
+        b.definitions.addAll(OfficialTrainingCatalog.srd(b.definitions));
         return List.copyOf(b.definitions);
     }
 

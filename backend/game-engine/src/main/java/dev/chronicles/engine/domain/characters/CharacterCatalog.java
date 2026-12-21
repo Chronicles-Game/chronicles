@@ -160,7 +160,14 @@ public final class CharacterCatalog {
         return slots;
     }
 
+    public Optional<TrainingProfile> trainingProfile(DefinitionRef owner,TrainingProfile.Phase phase) {
+        require(owner,TrainingProfile.ownerType(phase));
+        return definitions(TrainingProfile.class).stream().filter(p -> p.owner().equals(owner) && p.phase()==phase).findFirst();
+    }
+
     private void validateReferences() {
+        Set<List<Object>> profileKeys = new HashSet<>();
+        Set<DefinitionRef> trainingChoices = new HashSet<>();
         if(definitions(MulticlassSlotsDefinition.class).size()>1) {
             throw new IllegalArgumentException("Multiple shared multiclass slot tables");
         }
@@ -213,6 +220,14 @@ public final class CharacterCatalog {
                     }
                 });
                 case MulticlassSlotsDefinition ignored -> { }
+                case TrainingDefinition training -> training.validate(this);
+                case TrainingProfile profile -> {
+                    if (!profileKeys.add(List.of(profile.owner(),profile.phase())))
+                        throw new IllegalArgumentException("Duplicate training profile");
+                    for (var choice : profile.choices()) if (!trainingChoices.add(choice.ref()))
+                        throw new IllegalArgumentException("Duplicate catalog training choice identity");
+                    profile.validate(this);
+                }
             }
         }
     }

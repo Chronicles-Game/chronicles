@@ -16,11 +16,16 @@ public final class FeatureAdvancement {
             "attack.attackCount","bardicInspiration.dieSides","martialArts.dieSides",
             "rage.damage","sneakAttack.dice","sneakAttack.dieSides","unarmoredMovement.bonusFeet");
 
-    public record Preview(ClassAdvancement.Plan plan,Map<Milestone,FeatureGrantRule> grants,List<String> blockers) {
+    public record Preview(ClassAdvancement.Plan plan,Map<Milestone,FeatureGrantRule> grants,List<String> blockers,
+                          List<ProficiencySystem.Request> trainingRequests) {
+        public Preview(ClassAdvancement.Plan plan,Map<Milestone,FeatureGrantRule> grants,List<String> blockers) {
+            this(plan,grants,blockers,List.of());
+        }
         public Preview {
             Objects.requireNonNull(plan,"plan");
             grants = Map.copyOf(grants);
             blockers = List.copyOf(blockers);
+            trainingRequests = List.copyOf(trainingRequests);
         }
     }
     record Resolution(AbilityScores abilities,List<FeatureAcquisition> acquisitions) {
@@ -38,9 +43,19 @@ public final class FeatureAdvancement {
         advanced.subclass().ifPresent(ref -> collect(catalog,ref,advanced.level(),
                 catalog.require(ref,SubclassDefinition.class).declaredFeaturesByLevel(),grants,blockers));
 
+        List<ProficiencySystem.Request> training = new ArrayList<>();
         var previous = levels.entries().stream().filter(e -> e.characterClass().equals(targetClass)).findFirst();
         if (previous.isEmpty()) {
-            blockers.add("New class entry requires resolved multiclass proficiency and equipment grants");
+            var profile = catalog.trainingProfile(targetClass,TrainingProfile.Phase.MULTICLASS);
+            if (profile.isEmpty()) blockers.add("Missing approved multiclass proficiency profile");
+            else training.add(ProficiencySystem.required(catalog,targetClass,TrainingProfile.Phase.MULTICLASS));
+            if (definition.numericProgression().isEmpty()) blockers.add("Missing class numeric progression");
+            else checkNumeric(catalog,targetClass,Optional.empty(),definition.numericProgression().get().at(1),current.abilities(),blockers);
+            advanced.subclass().ifPresent(ref -> catalog.require(ref,SubclassDefinition.class).numericProgression()
+                    .ifPresent(table -> checkNumeric(catalog,ref,Optional.empty(),table.at(1),current.abilities(),blockers)));
+            var next = CharacterCapacity.project(campaign,catalog,plan.nextLevels(),current.abilities()).classes().stream()
+                    .filter(x -> x.entry().characterClass().equals(targetClass)).findFirst().orElseThrow();
+            if (next.spellcasting().isPresent()) blockers.add("New spell choices require Magic System resolution");
         } else {
             var old = previous.get();
             Optional<ClassNumericProgression> base = definition.numericProgression();
@@ -70,7 +85,10 @@ public final class FeatureAdvancement {
         if(grants.values().stream().filter(r -> r.abilityIncrease().isPresent()).count()>1) {
             blockers.add("Multiple ability-increase milestones need an ordered resolution");
         }
-        return new Preview(plan,grants,blockers);
+        grants.keySet().stream().sorted(Comparator.comparing((Milestone m) -> m.owner().id())
+                .thenComparingInt(Milestone::classLevel).thenComparing(m -> m.feature().id()))
+                .forEach(m -> ProficiencySystem.featureRequest(catalog,m).ifPresent(training::add));
+        return new Preview(plan,grants,blockers,training);
     }
 
     private static void collect(CharacterCatalog catalog,DefinitionRef owner,int level,

@@ -858,3 +858,106 @@ cd backend
 .\mvnw.cmd -pl game-engine -am clean test
 cd ..
 ```
+
+## Increment 08 — Proficiency System
+
+Baseline: CHR-03-03 increment 07 (`6c312f6` upstream).
+
+### Domain and responsibilities
+
+- `TrainingDefinition`: versioned identities for armor categories, weapons,
+  weapon groups, individual tools, tool groups and the six saving throws.
+  Existing skill and language definitions remain the canonical identities.
+  Equipment statistics, effects and inventory ownership are separate concerns.
+  Weapon group membership is explicit, never inferred from a display name.
+- `TrainingProfile`: approved source-specific fixed training grants and mandatory
+  choice groups. Distinguish starting class, multiclass entry, background,
+  species, lineage and feature acquisition. Custom profiles may refer to
+  approved custom skills, equipment groups and languages. A duplicate
+  (owner, phase) or choice identity, unknown revision, invalid group membership,
+  or invalid rank/target is rejected during catalog resolution.
+- `ProficiencyState`: current ledger of grants with a source identity and,
+  for acquired class features, an exact class/subclass level milestone.
+  Different sources are retained even if they train the same target; they
+  do not add proficiency bonuses together. Expertise requires ordinary
+  proficiency in the same skill/tool, does not stack, and applies twice the
+  proficiency bonus. Removing its last underlying source is rejected.
+  This is current state, not a history of successive character objects.
+  Tool+skill checks choose the greater applicable rank and contribute advantage
+  if both are trained; the check service must still select the applicable
+  ability/skill/tool and reconcile other advantage/disadvantage sources.
+- `ProficiencySystem`: authoritative creation-training preview and resolver,
+  multiclass-training preview, and advancement resolution. The player supplies
+  only exact selections, not arbitrary ranks, sources or profile data.
+  Fixed ordinary grants and ordinary choices are resolved before Expertise.
+  Duplicate selections and unknown/missing choice groups fail before mutation.
+  No automatic replacement is invented for overlapping fixed grants. Selected
+  proficiency targets must not already be trained at that rank or higher.
+
+### Official 2024 reference coverage
+
+All twelve core class starting equipment-training profiles and all twelve
+multiclass equipment/skill/tool training profiles are explicit. Starting
+saving throws and skills remain the existing class metadata. Background
+starting skills remain existing metadata; tool training is added for four
+SRD backgrounds and twelve additional PHB-profile backgrounds. The SRD
+catalog includes equipment-training identities for the standard simple and
+martial weapon groups, armor and shields, artisan tools, instruments and
+gaming sets; no weapon damage/equipment mechanics are implemented here.
+The PHB extension remains separately selected via the pinned official
+profile. No external dependencies are added.
+
+Supported feature training profiles include Rogue/Bard/Ranger Expertise,
+Ranger Deft Explorer, Wizard Scholar, Rogue Thieves' Cant and Slippery Mind,
+Druidic, Elf Keen Senses, and Human Skillful. These are training data, not a
+claim that every feature's combat, magic or narrative effect is executable.
+For example, Bard's Jack of All Trades is contextual and is **not** resolved
+by merely granting permanent half-proficiency to every skill.
+
+Rules reference: D&D 2024 Basic Rules, character creation, core class
+tables, multiclassing and equipment/tool checks:
+https://www.dndbeyond.com/sources/dnd/br-2024/creating-a-character
+https://www.dndbeyond.com/sources/dnd/br-2024/character-classes
+https://www.dndbeyond.com/sources/dnd/br-2024/equipment
+
+### Integration
+
+Use `ProficiencySystem.previewCreation(campaign,catalog,draft,rolls,progression)`
+to obtain the validated base draft, base training ledger and further required
+choices. Then call `ProficiencySystem.creation(...,trainingChoices)` with
+all required group IDs and selected target IDs. Results are **creation
+previews**, not playable characters; the final creation service must resolve
+remaining feats, origin effects, spell choices and equipment and carry the
+ledger into a trusted runtime snapshot.
+
+For level advancement, `CharacterState.previewAdvancement` includes
+`trainingRequests`. The authoritative overload is
+`advance(expectedLevel,targetClass,subclass,featureSelections,trainingChoices)`.
+The old overload supplies no training choices and rejects advancements that
+require them. New multiclass entry uses the separate multiclass profile, does
+not receive initial-class saving throws or starting equipment, and may commit
+only when all other required class features, numeric and spell changes are
+supported. A legacy character with an empty ledger must first receive
+validated initial training before multiclassing. A custom class must have its
+explicit approved multiclass profile, including an explicitly empty one when
+appropriate. All validation precedes HP/resource/class mutations; the
+proportional HP policy from increment 06 stays unchanged.
+
+`CharacterRuntimeSnapshot` now carries `proficiencies`. Earlier constructors
+still create an empty ledger for legacy data. Trusted restore validates target
+types, ranks, source identities, attained class/feature allocation and that
+the target is declared by its source. It is not a client-facing validation
+boundary, nor a full replay of historical origin and choice eligibility;
+complete origin identity persistence and save migration are later tasks.
+
+### Tests and limitations
+
+Independent `CharacterProficiencyChecks` and JUnit wrapper cover duplicate
+sources, Expertise, official profile coverage, multiclass vs starting
+training, weapon groups, choice validation, approved custom targets and
+profiles, creation with Human and Rogue training, atomic Rogue Expertise
+advancement, supported Monk and custom multiclass entry, saved-source checks,
+and invalid catalog profiles. The engine still blocks unimplemented
+spell/feat/combat choices; e.g. Fighter multiclass proficiency preview
+works, but full entry needs weapon mastery and fighting style resolution.
+No new database/API/UI contract or final character creator is introduced.
