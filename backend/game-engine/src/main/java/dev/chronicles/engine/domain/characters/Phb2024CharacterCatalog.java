@@ -72,8 +72,9 @@ final class Phb2024CharacterCatalog {
         void subclasses(String parent,String... names) {
             DefinitionRef classRef = SrdCharacterCatalog.ref("class",parent);
             for (String name : names) {
-                // Identity and parent relationship only; the level schedules are still pending.
-                definitions.add(new SubclassDefinition(ref("subclass",parent + ":" + name),name,classRef,Map.of()));
+                definitions.add(new SubclassDefinition(ref("subclass",parent + ":" + name),name,classRef,
+                        OfficialFeatureSchedules.resolve(OfficialFeatureSchedules.phbSubclass(name),FeatureKind.SUBCLASS_FEATURE,
+                                key -> ref("feature","subclass:" + parent + ":" + name + ":" + key),definitions)));
             }
         }
 

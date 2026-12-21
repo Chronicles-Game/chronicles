@@ -142,10 +142,14 @@ final class SrdCharacterCatalog {
         void characterClass(String name,int sides,List<Map<Ability,Integer>> multiclass,Set<Ability> saves,
                             int skillCount,Set<DefinitionRef> skills,String subclass,String... firstLevelFeatures) {
             DefinitionRef id = ref("class",name);
+            Map<Integer,List<String>> schedule = new HashMap<>(OfficialFeatureSchedules.coreAfterFirstLevel(name));
+            schedule.put(1,List.of(firstLevelFeatures));
             definitions.add(new ClassDefinition(id,name,sides,20,3,multiclass,saves,skillCount,skills,
-                    Map.of(1,features("class:" + name,FeatureKind.CLASS_FEATURE,firstLevelFeatures))));
-            // The subclass identity and unlock are supported; feature schedules are not yet complete.
-            definitions.add(new SubclassDefinition(ref("subclass",name + ":" + subclass),subclass,id,Map.of()));
+                    OfficialFeatureSchedules.resolve(schedule,FeatureKind.CLASS_FEATURE,
+                            key -> ref("feature","class:" + name + ":" + key),definitions)));
+            definitions.add(new SubclassDefinition(ref("subclass",name + ":" + subclass),subclass,id,
+                    OfficialFeatureSchedules.resolve(OfficialFeatureSchedules.srdSubclass(subclass),FeatureKind.SUBCLASS_FEATURE,
+                            key -> ref("feature","subclass:" + name + ":" + subclass + ":" + key),definitions)));
         }
 
         void species(String name,Set<Size> sizes,int speed,String... traits) {

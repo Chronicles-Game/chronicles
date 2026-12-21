@@ -17,10 +17,19 @@ public final class ClassAdvancement {
     /** Base fixed HP growth before feature, constitution-increase and other modifiers.
      * References are only the currently declared metadata, not complete acquired grants. */
     public record Plan(ClassLevels nextLevels,int proficiencyBonus,int hitDieSides,int fixedBaseHpIncrease,
-                       Set<DefinitionRef> declaredFeatureRefs) {
+                       Set<DefinitionRef> declaredFeatureRefs,Map<DefinitionRef,FeatureSelection> featureChoices) {
+        public Plan(ClassLevels nextLevels,int proficiencyBonus,int hitDieSides,int fixedBaseHpIncrease,
+                    Set<DefinitionRef> declaredFeatureRefs) {
+            this(nextLevels,proficiencyBonus,hitDieSides,fixedBaseHpIncrease,declaredFeatureRefs,Map.of());
+        }
         public Plan {
             Objects.requireNonNull(nextLevels,"nextLevels");
             declaredFeatureRefs = Set.copyOf(declaredFeatureRefs);
+            featureChoices = Map.copyOf(featureChoices);
+            if (!declaredFeatureRefs.containsAll(featureChoices.keySet())
+                    || featureChoices.containsValue(FeatureSelection.UNSPECIFIED)) {
+                throw new IllegalArgumentException("Invalid feat-selection milestone");
+            }
         }
     }
 
@@ -80,6 +89,11 @@ public final class ClassAdvancement {
                 .declaredFeaturesByLevel().getOrDefault(newClassLevel,Set.of())));
         int hpIncrease = Math.max(1,Math.addExact(target.hitDieSides()/2 + 1,
                 CharacterStatistics.abilityModifier(current.abilities(),Ability.CONSTITUTION)));
-        return new Plan(allocation,rules.proficiencyBonus(total+1),target.hitDieSides(),hpIncrease,features);
+        Map<DefinitionRef,FeatureSelection> choices = new HashMap<>();
+        for (DefinitionRef ref : features) {
+            FeatureSelection selection = catalog.require(ref,FeatureDefinition.class).selection();
+            if (selection != FeatureSelection.UNSPECIFIED) choices.put(ref,selection);
+        }
+        return new Plan(allocation,rules.proficiencyBonus(total+1),target.hitDieSides(),hpIncrease,features,choices);
     }
 }

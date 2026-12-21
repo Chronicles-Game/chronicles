@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–3)
+# Chronicles — Character System (increments 1–4)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 3 — PHB 2024 catalog, lineages and class advancement planning |
+| Increment | 4 — level-indexed class/subclass milestones and feat selection |
+| Increment 4 base | Increment 3 applied in feature branch |
 | Increment 3 base | fdc70dd (increment 2) |
 | Task status | In Progress — not complete |
 | Branch | feature/chr-03-03-character-system |
@@ -393,3 +394,87 @@ git status --short
 ```
 
 Do not merge or mark CHR-03-03 Done based only on this increment.
+
+## Increment 4 — class and subclass feature milestones
+
+The descriptions of earlier increments are historical. All 12 official classes
+now have named base-class feature milestones through level 20, including
+levels that introduce or upgrade features. All 48 official subclass schedules
+(12 SRD and 36 additional PHB reference entries) contain named milestones
+at their corresponding class levels. These are independently represented
+identity/level metadata, not copied descriptions or implementations of effects.
+An empty milestone set means no new named feature heading, **not** no
+progression (spell slots, resource capacity and existing effects may change).
+
+`OfficialFeatureSchedules` registers names and class/subclass levels once in
+the built-in catalogs. A feature repeated at later levels retains its owning
+class-specific identity. For instance, a Fighter's Action Surge reappears at
+17, and Indomitable at 9, 13 and 17; these references denote an upgrade, not a
+second stackable feature. Existing first-level feature IDs and all class and
+subclass IDs are preserved. These additions complete previously partial
+metadata in the development branch; no save format migration is provided.
+
+`ClassAdvancement.plan` now returns named class/subclass feature references
+for the exact target class level. It also returns `featureChoices()` keyed by
+the feature ID, with explicit `FeatureSelection` values for feat milestones:
+- `ELIGIBLE_FEAT`: e.g. the usual Ability Score Improvement milestones and
+  the extra Fighter and Rogue milestones. The allowed options still need to
+  be resolved against a feat catalog and prerequisites.
+- `EPIC_BOON_OR_ELIGIBLE_FEAT`: the official level-19 feat milestone.
+- `UNSPECIFIED`: no feat-selection marker declared; other choices or
+  prerequisites may still exist. This is not a claim that a feature needs
+  no choices.
+
+The ordinary official ASI levels are 4, 8, 12 and 16, with extra ASI
+milestones for Fighter 6 and 14, Rogue 10. The feat selection mapping is
+declarative; the plan neither picks a feat for the player nor modifies their
+ability scores. In Custom D&D, approved definitions can declare the same
+markers at their own levels. Matching an official label does not grant
+its behavior. Custom content still obeys its validated class/subclass
+schedules, campaign rules revision, cap, and custom progression table.
+
+Example: Warlock 2 / Wizard 1 advancing Warlock to 3 selects Archfey Patron
+and resolves the two named subclass milestones at that class level; the
+Wizard's level does not change. At Warlock 6 another named milestone becomes
+available. It is not an automatic spell grant or use of a spell.
+
+**Not implemented yet:** per-level spell-slot/prepared-spell/ability-use
+tables, numeric resource upgrades, executable class and subclass effects,
+specified alternatives inside features (e.g. invocation or maneuver choices),
+feat prerequisites and effects, actual grant resolution, and atomic runtime
+level-up. The separate later Magic, Combat, Inventory and other systems
+will implement the relevant executable mechanics. Stage 4 must not be used
+as a finished character-creation or advancement service. `CharacterState`
+continues to mutate HP and resource counters in place; no new runtime
+character or historical HP list is introduced. No changes to dependencies,
+Maven modules, or application endpoints.
+
+### Sources and verification
+
+Base-class and SRD subclass milestone data: SRD 5.2.1, class tables and
+subclass feature headings, pp. 28–82 (see attribution above).
+Additional PHB reference milestones were cross-checked against the 2024
+subclass reference headings in the Roll20 compendium:
+https://roll20.net/compendium/dnd5e (Player's Handbook 2024 profile).
+Only names and associated levels are represented, not descriptive rule text.
+Review licensing before any public distribution of non-SRD metadata.
+
+Expected game-engine test count: 78 (72 previous + 6 progression checks).
+The checks cover official subclass milestone coverage, capstones, selected
+actual named feature sets, multi-class progression, repeated feature
+identities, and explicit rather than name-based custom feat selection.
+
+From repository root (PowerShell), after increment 3:
+```powershell
+git status
+git apply --check "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_04.patch"
+git apply "$env:USERPROFILE\Downloads\CHR-03-03_Character_System_04.patch"
+git diff --check
+cd backend
+.\mvnw.cmd -pl game-engine -am clean test
+.\mvnw.cmd clean verify
+cd ..
+git status --short
+```
+
+CHR-03-03 stays In Progress.

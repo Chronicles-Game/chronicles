@@ -14,6 +14,8 @@ public sealed interface CharacterDefinition permits SkillDefinition,
 
     enum Size { TINY, SMALL, MEDIUM, LARGE, HUGE, GARGANTUAN }
     enum FeatureKind { CLASS_FEATURE, SUBCLASS_FEATURE, SPECIES_TRAIT, ORIGIN_FEAT }
+    /** Declared feat-selection milestone only; UNSPECIFIED does not mean no other choices. */
+    enum FeatureSelection { UNSPECIFIED, ELIGIBLE_FEAT, EPIC_BOON_OR_ELIGIBLE_FEAT }
 
     record ClassDefinition(DefinitionRef ref, String name, int hitDieSides, int maximumClassLevel,
                            int subclassLevel, List<Map<Ability,Integer>> multiclassAbilityAlternatives,
@@ -140,11 +142,20 @@ public sealed interface CharacterDefinition permits SkillDefinition,
     }
 
     /** Identity and label only. Owning subsystem must implement and validate effects before play. */
-    record FeatureDefinition(DefinitionRef ref, String name, FeatureKind kind) implements CharacterDefinition {
+    record FeatureDefinition(DefinitionRef ref, String name, FeatureKind kind,
+                             FeatureSelection selection) implements CharacterDefinition {
+        public FeatureDefinition(DefinitionRef ref, String name, FeatureKind kind) {
+            this(ref,name,kind,FeatureSelection.UNSPECIFIED);
+        }
         public FeatureDefinition {
             Objects.requireNonNull(ref,"ref");
             name = DomainValidation.nonBlank(name,"feature name");
             Objects.requireNonNull(kind,"kind");
+            Objects.requireNonNull(selection,"selection");
+            if (selection != FeatureSelection.UNSPECIFIED
+                    && kind != FeatureKind.CLASS_FEATURE && kind != FeatureKind.SUBCLASS_FEATURE) {
+                throw new IllegalArgumentException("Feat-selection milestones require a class or subclass feature");
+            }
         }
     }
 
