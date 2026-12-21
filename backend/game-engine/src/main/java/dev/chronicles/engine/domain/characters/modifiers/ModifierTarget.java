@@ -2,6 +2,7 @@ package dev.chronicles.engine.domain.characters.modifiers;
 
 import dev.chronicles.engine.domain.characters.Ability;
 import dev.chronicles.engine.domain.common.DomainValidation;
+import dev.chronicles.engine.domain.common.DefinitionRef;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -28,6 +29,19 @@ public record ModifierTarget(Kind kind, String id) {
     public static ModifierTarget value(String id) { return new ModifierTarget(Kind.VALUE, id); }
     public static ModifierTarget d20(String id) { return new ModifierTarget(Kind.D20, id); }
     public static ModifierTarget ability(Ability ability) {
-        return value("ability." + Objects.requireNonNull(ability).name().toLowerCase(Locale.ROOT));
+        return value("ability." + abilityKey(ability));
+    }
+    public static ModifierTarget abilityCheck(Ability ability) {
+        return d20("roll.ability_check." + abilityKey(ability));
+    }
+    public static ModifierTarget savingThrow(Ability ability) {
+        return d20("roll.saving_throw." + abilityKey(ability));
+    }
+    public static ModifierTarget skill(DefinitionRef skill) {
+        Objects.requireNonNull(skill, "skill");
+        return d20("roll.skill." + skill.id() + "." + skill.revision());
+    }
+    private static String abilityKey(Ability ability) {
+        return Objects.requireNonNull(ability).name().toLowerCase(Locale.ROOT);
     }
 }

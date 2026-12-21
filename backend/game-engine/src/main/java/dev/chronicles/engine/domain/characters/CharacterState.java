@@ -71,7 +71,11 @@ public final class CharacterState {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(campaign, "campaign").validateCharacter(snapshot.character());
         if (snapshot.classLevels().isPresent()) throw new IllegalArgumentException("Class allocation requires a pinned catalog");
-        return new CharacterState(snapshot.character(), ProgressionRules.resolve(campaign.settings(), customProgression), snapshot.resources(), snapshot.profile());
+        CharacterState state = new CharacterState(snapshot.character(),
+                ProgressionRules.resolve(campaign.settings(), customProgression), snapshot.resources(), snapshot.profile());
+        state.campaign = campaign;
+        state.customProgression = customProgression;
+        return state;
     }
 
     /** Restore allocated runtime state using the trusted campaign catalog and explicit saved balances. */
@@ -101,6 +105,11 @@ public final class CharacterState {
 
     public Optional<ClassLevels> classLevels() { return classLevels; }
     public Optional<CharacterOrigin> origin() { return origin; }
+
+    // Internal read projection uses the same pinned rules, not a caller-selected alternate catalog.
+    Campaign projectionCampaign() { return campaign; }
+    Optional<CharacterCatalog> projectionCatalog() { return Optional.ofNullable(catalog); }
+    ProgressionRules projectionProgression() { return progressionRules; }
 
     /** Distinct rights; repeated advancement occurrences do not stack actions. */
     public Set<DefinitionRef> acquiredFeatureRefs() {

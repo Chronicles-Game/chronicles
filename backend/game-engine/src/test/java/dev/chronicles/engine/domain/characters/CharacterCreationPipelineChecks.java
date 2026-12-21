@@ -72,6 +72,11 @@ public final class CharacterCreationPipelineChecks {
         return CharacterCreationPipeline.create(f.campaign(),f.catalog(),UUID.randomUUID(),request,List.of(),Optional.empty());
     }
 
+    static CharacterState completedCustomCharacter() {
+        var f = fixture(true);
+        return create(f,f.request());
+    }
+
     public static void completeApprovedCustomCreationInitializesOnlyValidatedValues() {
         var f = fixture(true);
         var preview = CharacterCreationPipeline.preview(f.campaign(),f.catalog(),f.draft(),List.of(),Optional.empty());

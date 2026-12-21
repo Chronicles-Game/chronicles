@@ -1,10 +1,11 @@
-# Chronicles — Character System (increments 1–12)
+# Chronicles — Character System (increments 1–13)
 
 | Field | Value |
 |---|---|
 | Task | CHR-03-03 |
 | Base source archive | 57573ba7c96f56e0ba7b32eafede82c361744f17 |
-| Increment | 12 — character creation assembly |
+| Increment | 13 — character sheet projection |
+| Increment 13 base | 8e86f64 (increment 12) |
 | Increment 12 base | 800dcee (increment 11) |
 | Increment 11 base | 884826b (increment 10) |
 | Increment 10 base | 12117a9 (increment 9) |
@@ -1352,3 +1353,78 @@ blockers in both modes, no official loadout waiver, mandatory choices,
 point-buy/rolled input revalidation, saved-origin checks and legacy
 constructors, explicit custom resource balances and capacity limits, mandatory level-one subclass and persisted grants, and blocked
 custom unresolved traits/spell choices. Existing tests remain unchanged.
+
+## Increment 13 — CS-20 Character Sheet
+
+`CharacterSheetProjector.project(state)` produces an immutable, internal read
+projection from one deliberate runtime snapshot and the same versioned rules and
+catalog used to restore the character. It is produced on demand; it is not an
+additional authoritative character, retained history, persistence format, or
+public API response. Reading the sheet never awards XP, rolls dice, refills
+resources, advances the character, or changes its state. The application must
+serialize the projection with authorized campaign commands.
+
+The sheet contains:
+
+- Identity, narrative profile, recorded origin, class/subclass allocation and
+  catalog-backed display names, including approved custom definitions.
+- Current level, XP, proficiency bonus, maximum campaign level, current and
+  next thresholds, XP remaining and XP eligibility (not a grant of a level).
+- Current maximum/current/temporary HP, base and effective ability scores,
+  ability modifiers, saving-throw and skill ranks, fixed check bonuses,
+  known weapon/armor/tool training and languages.
+- Acquired class/subclass feature selections, separate from declared origin
+  features. Acquisition is a recorded right, not a claim that its action is
+  executable.
+- Class/subclass numeric capacities, ordinary and pact slot capacities, and
+  actual saved resource balances identified as Hit Dice, ordinary slots,
+  pact slots, class/subclass metrics or other pools. Capacities do not imply
+  learned or prepared spells, full resources, or available actions.
+- Inventory, baseline passive Perception, base Dexterity initiative modifier,
+  and walking speed (base and contextual) when origin is known.
+
+`Coverage` distinguishes unallocated legacy snapshots, allocated legacy
+snapshots without a recorded origin, and snapshots with recorded origin.
+A legacy absent training rank is unknown, not falsely presented as NONE.
+Known grants remain visible. Unknown origin, armor class, and dependent
+values are represented by empty optionals. The recorded-origin designation
+does not mean every later subsystem is implemented.
+
+`project(state, facts, bundles)` accepts only trusted rule-service facts
+and modifier bundles. Existing modifier resolution computes effective
+ability scores, skill/saving-throw bonuses and roll mode/additional dice
+descriptors, and contextual walking speed. New stable modifier targets
+identify an individual ability check, save, or exact versioned skill.
+The check values use each skill's usual ability; an actual action can need
+a different ability, different facts and other conditions. No random draw
+is made. Without supplied modifier bundles the sheet presents baseline
+values; this increment does not implement effect lifecycle/storage.
+Passive Perception is deliberately the existing baseline calculation
+rather than a contextual passive-check engine. The Dexterity value is
+only the base contribution, not a complete Initiative result. Class
+capacities and persistent resource balances use the actual base ability
+scores, not temporary score projections. Armor Class remains unavailable
+pending owning combat/equipment logic; a modifier targeting AC without a
+known base does not produce a fake AC.
+
+The internal full profile can contain private narrative fields. The
+reduced `summary()` returns identity, campaign, display name, level, class
+labels, optional species and portrait ID without backstory, personal detail,
+HP or other combat data. It still requires application-level authorization;
+do not serialize either projection indiscriminately to clients.
+
+No new dependencies, persistable schema, WebSocket/API contract, UI, spell
+selection, equipment, feat or combat mechanics are added. The existing
+mandatory creation blockers remain intact. The D&D 2024 passive Perception
+and Initiative rules reference for future owning services is the official
+Basic Rules, Creating a Character and Rules Glossary:
+https://www.dndbeyond.com/sources/dnd/br-2024/creating-a-character
+https://www.dndbeyond.com/sources/dnd/br-2024/rules-glossary
+
+### Verification
+
+Seven new JUnit wrapper cases verify custom origin and dynamically resolved
+skills, live updates without mutating old read views or refilling resources,
+unknown legacy state, ordinary/pact multiclass slot capacities versus actual
+balances, conditional modifiers and scope validation, pinned custom XP
+thresholds and level cap, immutable collections and a reduced profile summary.
