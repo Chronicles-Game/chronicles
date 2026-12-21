@@ -961,3 +961,73 @@ and invalid catalog profiles. The engine still blocks unimplemented
 spell/feat/combat choices; e.g. Fighter multiclass proficiency preview
 works, but full entry needs weapon mastery and fighting style resolution.
 No new database/API/UI contract or final character creator is introduced.
+
+## Increment 09 — Character Name Generator
+
+Baseline: CHR-03-03 increment 08 (proficiency/training patch).
+
+### Scope and data
+
+The cosmetic generator is independent of game rules, class mechanics, AI,
+external services, persistence and the gameplay dice source. It returns a
+name proposal; it does not create or mutate a character, consume any game
+resource, or require that character names be unique. Existing manual naming
+and character identity contracts are unchanged.
+
+The `characters.naming` package contains immutable `NameProfile`,
+`NameTemplate`, `NameGenerationRequest` and `NameGenerationResult`;
+`NameProfileCatalog` resolves available profiles and recommendations, and
+`NameGenerator` selects a weighted template and combines its parts.
+`NameValidator` validates a proposal without imposing an English-only
+alphabet. The generator uses a separate Java random source; a separately
+seeded source can be injected for repeatable tests.
+
+Profiles are authored in the UTF-8 classpath resource
+`dev/chronicles/engine/domain/characters/naming/profiles.properties`.
+There are nine default profiles for the current SRD species, plus one
+for Aasimar in the PHB profile. Each includes independently authored
+ready-made given names, prefixes, middles and suffixes. Initial template
+weights are 2:4:4 (ready, prefix+suffix, prefix+middle+suffix); they are
+cosmetic tuning, not D&D rules. The mapping uses the exact versioned
+species identity rather than a display name or a class. Official profiles
+are available only when their mapped species is available in the resolved
+character catalog. The player may explicitly choose any available profile
+regardless of species. Different species may share a profile or have
+additional available styles, and NPC generation can use just a profile.
+
+In both Strict and Custom modes the trusted server may supply additional
+immutable cosmetic profiles (without replacing built-in identities) and
+species-to-profile recommendations. This is not a way to register new
+species in Strict mode: the referenced species must already be in the
+campaign's resolved character catalog. A custom species without a
+recommendation requires explicit profile selection; it does not receive
+an arbitrary automatic cultural assignment. No authorization UI,
+serialization contract, API endpoint or database is introduced here.
+
+### Engine integration
+
+```java
+var profiles = NameProfileCatalog.resolve(campaign, characterCatalog);
+var generator = new NameGenerator(profiles);
+var proposal = generator.generate(new NameGenerationRequest(
+        Optional.of(selectedSpeciesRef), Optional.empty()));
+String proposedName = proposal.name();
+```
+
+Use `profiles.profiles()` to enumerate available choices, and
+`profiles.recommendation(speciesRef)` to preselect the recommendation.
+Supply an explicit profile ID in the request to override it. Repeat
+generation to redraw a name; random draws can repeat. For an NPC, a
+request can omit species if a valid profile ID is supplied. Only the
+selected final string should be passed into the normal character creation
+flow when that flow is implemented. The generator never saves names.
+
+### Verification and deferred scope
+
+Tests exercise every supported species in both rules modes, independent
+profile selection, explicit NPC input, unknown IDs and revisions, campaign
+scope, deterministic seeded generation and diversity, custom species and
+shared profiles, Strict-mode cosmetic extensions and invalid data.
+No new dependency is needed. Full phonotactic rules, localized profiles,
+surnames, titles, lineage/region recommendations, AI-assisted naming,
+server API and Godot UI remain later work.
