@@ -41,6 +41,10 @@ public record ModifierTarget(Kind kind, String id) {
         Objects.requireNonNull(skill, "skill");
         return d20("roll.skill." + skill.id() + "." + skill.revision());
     }
+    public static ModifierTarget tool(DefinitionRef tool) {
+        Objects.requireNonNull(tool, "tool");
+        return d20("roll.tool." + tool.id() + "." + tool.revision());
+    }
     private static String abilityKey(Ability ability) {
         return Objects.requireNonNull(ability).name().toLowerCase(Locale.ROOT);
     }
