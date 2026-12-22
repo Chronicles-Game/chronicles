@@ -50,7 +50,9 @@ public record ProficiencyState(List<Grant> grants) {
         catalog.require(skill,SkillDefinition.class);
         if (catalog.require(tool,TrainingDefinition.class).kind()!=TrainingDefinition.Kind.TOOL)
             throw new IllegalArgumentException("Expected individual tool");
-        var a=rank(catalog,skill); var b=rank(catalog,tool);
+        return combineToolSkillTraining(rank(catalog,skill),rank(catalog,tool));
+    }
+    static ToolSkillTraining combineToolSkillTraining(ProficiencyRank a,ProficiencyRank b) {
         return new ToolSkillTraining(a.ordinal()>=b.ordinal()?a:b,
                 a.ordinal()>=ProficiencyRank.PROFICIENT.ordinal() && b.ordinal()>=ProficiencyRank.PROFICIENT.ordinal());
     }
