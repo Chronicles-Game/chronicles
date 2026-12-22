@@ -1,6 +1,7 @@
 package dev.chronicles.engine.domain.checks;
 
 import dev.chronicles.engine.domain.characters.ProficiencyRank;
+import dev.chronicles.engine.domain.characters.CharacterStatistics.D20Calculation;
 import dev.chronicles.engine.domain.characters.modifiers.ModifierResolution;
 import dev.chronicles.engine.domain.dice.*;
 import dev.chronicles.engine.domain.rules.RuleSetRef;
@@ -13,7 +14,14 @@ import java.util.*;
 public record CheckResult(UUID campaignId,UUID subjectId,RuleSetRef rules,CheckRequest request,
                           ProficiencyRank rank,ModifierResolution modifiers,RollMode mode,
                           boolean toolSkillAdvantage,CheckService.ResolutionMethod method,
-                          Optional<D20RollResult> roll,Optional<CheckOutcomeRule> outcomeRule) {
+                          Optional<D20RollResult> roll,Optional<CheckOutcomeRule> outcomeRule,
+                          Optional<D20Calculation> calculation) {
+    public CheckResult(UUID campaignId,UUID subjectId,RuleSetRef rules,CheckRequest request,
+                       ProficiencyRank rank,ModifierResolution modifiers,RollMode mode,
+                       boolean toolSkillAdvantage,CheckService.ResolutionMethod method,
+                       Optional<D20RollResult> roll,Optional<CheckOutcomeRule> outcomeRule) {
+        this(campaignId,subjectId,rules,request,rank,modifiers,mode,toolSkillAdvantage,method,roll,outcomeRule,Optional.empty());
+    }
     public CheckResult(UUID campaignId,UUID subjectId,RuleSetRef rules,CheckRequest request,
                        ProficiencyRank rank,ModifierResolution modifiers,RollMode mode,
                        boolean toolSkillAdvantage,CheckService.ResolutionMethod method,Optional<D20RollResult> roll) {
@@ -23,7 +31,13 @@ public record CheckResult(UUID campaignId,UUID subjectId,RuleSetRef rules,CheckR
         Objects.requireNonNull(campaignId); Objects.requireNonNull(subjectId); Objects.requireNonNull(rules);
         Objects.requireNonNull(request); Objects.requireNonNull(rank); Objects.requireNonNull(modifiers);
         Objects.requireNonNull(mode); Objects.requireNonNull(method); Objects.requireNonNull(roll);
-        Objects.requireNonNull(outcomeRule);
+        Objects.requireNonNull(outcomeRule); Objects.requireNonNull(calculation);
+        if(calculation.isPresent()) {
+            var c=calculation.get();
+            if(c.ability()!=request.ability() || c.rank()!=rank || !c.roll().equals(modifiers) ||
+                    RollMode.fromSources(modifiers.hasAdvantage()||toolSkillAdvantage,modifiers.hasDisadvantage())!=mode)
+                throw new IllegalArgumentException("Calculation evidence does not match check result");
+        }
         if (!request.outcomeRule().equals(outcomeRule.map(CheckOutcomeRule::ref)))
             throw new IllegalArgumentException("Resolved outcome rule does not match request");
         if (outcomeRule.isPresent()) {

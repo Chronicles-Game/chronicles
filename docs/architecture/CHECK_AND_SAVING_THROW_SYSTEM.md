@@ -7,8 +7,8 @@
 | Date | 2026-12-23 |
 | Baseline source archive | 7f3ba340822ea2432a69fc8dc17f2f05d9e04796 |
 | Branch | feature/chr-03-04-checks-saving-throws |
-| Increment | 2 — standard checks plus scoped custom outcome policies |
-| Status | In Progress; implementation increment, not full acceptance |
+| Increment | 3 — calculation provenance and foundation acceptance |
+| Status | Engine foundation acceptance candidate; final Maven/CI, review and merge pending |
 
 ## Scope and prior decisions
 
@@ -262,3 +262,105 @@ git diff --check
 .\backend\mvnw.cmd -f backend/pom.xml clean verify
 git status --short
 ```
+
+## Increment 3 — calculation provenance and foundation acceptance
+
+Developer confirmation: increment 1 was pushed as `3b2f393`; increment 2
+was pushed as `d29e706` (remote update `3b2f393..d29e706`).
+The developer's increment 2 Maven engine log on 2026-12-23 reported
+187 tests, zero failures, errors or skipped, BUILD SUCCESS. The source
+used for preparation is the original archive plus the exact prior two
+delivered patches, not a live checkout of the private remote.
+
+### Calculation evidence
+
+CharacterStatistics now exposes a detailed, purely calculated D20Calculation
+view. The previous resolveD20 call delegates to the same implementation and
+returns the original ModifierResolution as before. No new calculation formula
+or change to roll distribution is introduced.
+
+Both CheckResult and contextual PassivePerception now retain detailed
+calculation evidence from the actual authoritative calculation, not a
+recomputed estimate. It includes:
+- selected ability;
+- base score, effective score, and the ability-score modifier resolution
+  (including applied contributions and suppressed sources);
+- original proficiency bonus, applicable rank and contributed proficiency;
+- derived ability modifier and D20 modifier resolution with provenance.
+
+Example: INT 14 is increased to 16 by an applied source (+2); ability modifier
+becomes +3. Proficiency bonus +2 at PROFICIENT adds +2; the base roll modifier
+is +5. Another applied fixed +1 makes the fixed modifier +6. D20 10 plus D4 3
+and the fixed +6 yields 19. The result retains each calculation component and
+the source for the ability-score change. No state mutation or duplicate die
+draw is introduced.
+
+Legacy Java constructors remain available and report Optional.empty() for
+historically absent calculation evidence. New results returned by CheckService
+contain this evidence. A mismatched detailed calculation is rejected. These
+internal records are not application DTOs or proof of authorization.
+
+### Current ST-01–ST-10 foundation acceptance matrix
+
+| ID | Verified reusable engine responsibility | Owning integration still required |
+|---|---|---|
+| ST-01 | All six ability checks, versioned skill/tool identities, alternate abilities, rank contributions and tool/skill interaction | Actual action eligibility, class/feat-specific proficiency grants and inventory/tool possession |
+| ST-02 | Immutable signed integer DC before any roll; no example-table clamp | Dynamic difficulty selection of rules and validated DM intent; command lifecycle |
+| ST-03 | Standard threshold, natural-face treatment, immutable complete dice result, custom comparator and face override | Finalization after approved reactions/adjustments and special effect timing |
+| ST-04 | Normal, advantage, disadvantage, cancellation including tool contribution, existing DiceService | Circumstance/feature/condition application by owning systems |
+| ST-05 | Existing modifier resolution; ability and roll contributions now independently retained with sources | Effects, items, feats, environmental facts and stacking groups must be supplied by trusted owning services |
+| ST-06 | All six saving throws and their distinct training; trusted automatic/voluntary failures without RNG | Rule-governed triggers and permission, missing ability in future creature stat block, specific consequences |
+| ST-07 | Fixed contextual passive Perception, advantage/disadvantage offset, no RNG, detailed calculation | If an applicable random bonus remains, reject until owning rule defines permitted treatment; audience visibility |
+| ST-08 | Strict/Custom standard logic; scoped validated custom skills, modifier bundles, custom PB and versioned explicit custom binary outcome rules | Content admission and approval workflow; rule selection; extensions to other mechanics need their approved types |
+| ST-09 | Common character/creature subject view, exact references and campaign scope; detailed immutable mechanical result for audit | Actual creature stat-block service, command serialization/authorization/idempotency, persistence, secrecy-filtered API projection |
+| ST-10 | Ownership boundaries retained; no attack/death/initiative/condition/spell/feat execution or Godot changes | Integration by future owning systems per approved architecture |
+
+The deferred items are real limitations/dependencies, not implemented
+mechanics or optional bypasses. In particular an owning rule must authorize
+automatic failure and not expose the internal method or rule-catalog data
+to untrusted clients or AI. This acceptance is of the reusable game-engine
+foundation only; a fully playable campaign or complete D&D implementation
+is not claimed. Both developers must explicitly review this scope.
+
+### Final verification gates
+
+Four new cross-component acceptance methods exercise a completed approved
+custom character's live calculation without mutation, active/passive
+calculation parity and no passive RNG, all six abilities and ordinary saves
+against a trusted Strict creature adapter, and inconsistent calculation
+evidence rejection while preserving previous internal constructors.
+
+Preparation environment: 191 independent methods corresponding to all engine
+JUnit wrappers (187 previous + 4 new), compiled and executed with Java 21
+source/target; 191 passed, zero failed. All three patches were applied in order
+to the clean input archive. The Maven Wrapper could not download Maven 3.9.11
+here; no new developer-side Maven/CI success is asserted.
+
+| Gate | Status |
+|---|---|
+| Engine foundation coverage | Matrix above, 191 direct independent checks |
+| Developer Maven engine tests | Pending for increment 3, expected 191 |
+| Developer full backend verify | Pending supplied result, including 5 earlier server tests |
+| Final diff and developer review | Pending |
+| Pull Request and CI | Pending |
+| Joint approval and merge into main | Pending |
+
+Apply from repository root on the existing feature branch after increment 2
+was committed and pushed. Existing modified CharacterStatistics.java retains
+CRLF, so recognize CRLF in the whitespace checker without changing git config.
+
+```powershell
+git status --short --branch
+git rev-parse --short HEAD
+git -c core.whitespace=cr-at-eol apply --check --whitespace=error "$env:USERPROFILE\Downloads\CHR-03-04_Check_System_03.patch"
+git -c core.whitespace=cr-at-eol apply --whitespace=error "$env:USERPROFILE\Downloads\CHR-03-04_Check_System_03.patch"
+git -c core.whitespace=cr-at-eol diff --check
+.\backend\mvnw.cmd -f backend/pom.xml -pl game-engine -am clean test
+.\backend\mvnw.cmd -f backend/pom.xml clean verify
+git status --short
+```
+
+After successful local verification, review intended changes, commit/push,
+open a PR against main, require green CI and both developers' review/acceptance.
+Only mark CHR-03-04 Done after merge and explicit acceptance of the documented
+foundation and owning-system dependencies.

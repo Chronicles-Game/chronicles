@@ -14,8 +14,10 @@ public final class CheckService {
     private final DiceService dice;
     public CheckService(DiceService dice) { this.dice=Objects.requireNonNull(dice); }
 
-    private record Prepared(ProficiencyRank rank,ModifierResolution modifiers,
-                            RollMode mode,boolean toolSkillAdvantage) {}
+    private record Prepared(CharacterStatistics.D20Calculation calculation,RollMode mode,boolean toolSkillAdvantage) {
+        ProficiencyRank rank() { return calculation.rank(); }
+        ModifierResolution modifiers() { return calculation.roll(); }
+    }
 
     public CheckResult resolve(CheckSubject subject,CheckRequest request,Set<String> facts,
                                Collection<ModifierBundle> bundles,ResolutionMethod method) {
@@ -45,7 +47,7 @@ public final class CheckService {
                 ?Optional.of(dice.rollD20(p.mode(),p.modifiers().extraDiceTerms(),p.modifiers().rollModifiers()))
                 :Optional.empty();
         return new CheckResult(subject.campaign().id(),subject.id(),subject.campaign().settings().rules(),
-                request,p.rank(),p.modifiers(),p.mode(),p.toolSkillAdvantage(),method,roll,outcome);
+                request,p.rank(),p.modifiers(),p.mode(),p.toolSkillAdvantage(),method,roll,outcome,Optional.of(p.calculation()));
     }
 
     private Prepared prepare(CheckSubject subject,CheckRequest request,Set<String> facts,
@@ -77,13 +79,28 @@ public final class CheckService {
                 } else rank=subject.rank(ref);
             }
         }
-        var modifiers=CharacterStatistics.resolveD20(subject.abilities(),ability,subject.proficiencyBonus(),
+        var calculation=CharacterStatistics.resolveD20Detailed(subject.abilities(),ability,subject.proficiencyBonus(),
                 rank,context,targets,bundles);
+        var modifiers=calculation.roll();
         var mode=RollMode.fromSources(modifiers.hasAdvantage()||toolAdvantage,modifiers.hasDisadvantage());
-        return new Prepared(rank,modifiers,mode,toolAdvantage);
+        return new Prepared(calculation,mode,toolAdvantage);
     }
 
-    public record PassivePerception(int score,ProficiencyRank rank,ModifierResolution modifiers,RollMode mode) {}
+    public record PassivePerception(int score,ProficiencyRank rank,ModifierResolution modifiers,RollMode mode,
+                                    Optional<CharacterStatistics.D20Calculation> calculation) {
+        public PassivePerception(int score,ProficiencyRank rank,ModifierResolution modifiers,RollMode mode) {
+            this(score,rank,modifiers,mode,Optional.empty());
+        }
+        public PassivePerception {
+            Objects.requireNonNull(rank); Objects.requireNonNull(modifiers); Objects.requireNonNull(mode);
+            Objects.requireNonNull(calculation);
+            if(calculation.isPresent()) {
+                var c=calculation.get();
+                if(c.ability()!=Ability.WISDOM || c.rank()!=rank || !c.roll().equals(modifiers) || modifiers.rollMode()!=mode)
+                    throw new IllegalArgumentException("Calculation evidence does not match passive perception");
+            }
+        }
+    }
 
     /** A passive score is not a roll. Do not invent a value for unresolved extra dice. */
     public PassivePerception passivePerception(CheckSubject subject,Set<String> facts,
@@ -95,6 +112,6 @@ public final class CheckService {
             throw new IllegalArgumentException("Passive score requires a rule for applicable random modifiers");
         int modeOffset=switch(p.mode()) { case ADVANTAGE->5; case DISADVANTAGE->-5; case NORMAL->0; };
         return new PassivePerception(Math.addExact(Math.addExact(10,p.modifiers().value()),modeOffset),
-                p.rank(),p.modifiers(),p.mode());
+                p.rank(),p.modifiers(),p.mode(),Optional.of(p.calculation()));
     }
 }
