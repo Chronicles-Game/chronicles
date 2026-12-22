@@ -7,7 +7,7 @@
 | Date | 2026-12-23 |
 | Baseline source archive | 7f3ba340822ea2432a69fc8dc17f2f05d9e04796 |
 | Branch | feature/chr-03-04-checks-saving-throws |
-| Increment | 1 — standard check resolution and trusted subject adapters |
+| Increment | 2 — standard checks plus scoped custom outcome policies |
 | Status | In Progress; implementation increment, not full acceptance |
 
 ## Scope and prior decisions
@@ -148,3 +148,117 @@ Expected Maven engine count: 179; expected server count: 5 based on prior
 developer verification, not a new server test result. Do not mark CHR-03-04
 Done or merge this increment as the full task until remaining scope and CI are
 reviewed with both developers.
+
+## Increment 2 — approved custom check outcomes
+
+Increment 1 was confirmed by the developer on 2026-12-23: Maven
+`-pl game-engine -am clean test` reported 179 tests, zero failures, errors
+or skipped tests, and BUILD SUCCESS. The feature branch was pushed to
+`origin/feature/chr-03-04-checks-saving-throws`. The developer did not
+supply the actual commit hash or the full backend verify log. This
+increment is prepared against the original source archive plus the
+exact delivered increment 1 patch.
+
+### Implementation
+
+- `CheckOutcomeRule` is an immutable, versioned declarative definition:
+  identity, name, allowed check kinds, threshold comparator, and optional
+  explicit selected-primary-D20 face overrides. Comparators are AT_LEAST,
+  GREATER_THAN, AT_MOST, LESS_THAN, EQUAL and NOT_EQUAL. No arbitrary Java,
+  shell, DSL expressions, callbacks or executable code enter the engine.
+- `ApprovedCheckRuleContent` and `CheckRuleCatalog` implement the same
+  trusted content boundary as ApprovedCharacterContent. A catalog is
+  immutable, bound to campaign ID and exact settings/rules reference,
+  rejects duplicate IDs (even different revisions), malformed definitions,
+  and unknown or stale rule references. Strict D&D cannot admit it.
+  The application still owns author identity, content review, approval,
+  persistence and pinning to a single authenticated campaign rules version.
+  Constructing a record is not proof of real-world approval.
+- CheckRequest adds an optional versioned outcome-rule reference;
+  its previous five-argument constructor remains supported. The owner
+  selects a rule before the roll. The request alone is not authorization.
+- The existing CheckService.resolve signature continues to resolve
+  standard checks. The overload with a CheckRuleCatalog validates
+  campaign/settings, definition identity and allowed kind before touching
+  randomness. A request with a rule reference but no approved catalog
+  fails, rather than silently performing standard mechanics.
+- CheckResult retains the exact resolved immutable rule definition to
+  reproduce the comparison later. The previous constructor remains
+  supported for ordinary checks. Strict results reject custom definitions
+  and rule references must match.
+- Explicit automatic/voluntary failure takes precedence over any outcome
+  policy. No face or roll total is fabricated. Passive Perception remains
+  a score calculation, not an outcome comparison.
+
+### Resolution semantics
+
+Default if no definition selected, in either mode: success iff total >= DC.
+Custom comparator compares the signed long total with the integer DC, without
+a clamp or overflow-prone subtraction. A specified face override wins over the
+comparator, but only on the **selected effective primary D20 face**. A discarded
+advantage/disadvantage die, an extra die, or the modified total is irrelevant.
+This contract is intentionally not called an original/natural-face test because
+future authorized die treatments and replacements can change an effective face.
+Specific post-roll effect timing and adjustment permission remain with owning
+rule services.
+
+Example of a hypothetical custom rule definition (not loaded, not enabled):
+
+```java
+var policy = new CheckOutcomeRule(
+    new DefinitionRef(customRuleId, 1),
+    "Example override policy",
+    Set.of(CheckRequest.Kind.ABILITY_CHECK),
+    CheckOutcomeRule.Comparison.AT_LEAST,
+    Map.of(1, CheckOutcomeRule.Outcome.FAILURE,
+           20, CheckOutcomeRule.Outcome.SUCCESS)
+);
+```
+
+For this example only, selected D20 20 succeeds with total 20 against DC 30.
+In Strict D&D the same ordinary check fails. The example is not a campaign
+rule and no Homebrew is installed or activated by this patch.
+
+### Coverage update
+
+ST-03 and ST-08 now have versioned, scoped custom binary-outcome policies,
+including comparison operators and face overrides. Default standard mechanics
+are unchanged; custom definitions are explicitly selected and resolved.
+Partial success, custom dice distributions, general scripted predicates,
+automatic application of custom rules and global rule-selection strategies
+are not implemented. Any such extension needs an approved typed policy.
+
+No new formula, special D&D feat, spell, or other Homebrew content is
+automatically granted. The registration and authorization workflow will be
+owned by the future Rule/Homebrew and application layers. Combat, death saves,
+effect-specific consequences, action legality, replay prevention, public
+DTOs, secret-data visibility, and stat-block admission remain as documented
+above. This increment does not implement them by implication.
+
+### Verification
+
+Eight new JUnit wrappers and corresponding independent checks cover custom
+comparators and ordinary defaults, selected face versus total/discarded face,
+all inclusive/exclusive comparator boundaries, long totals beyond int range,
+missing/unknown/stale definitions, wrong check kind, Strict D&D rejection,
+cross-campaign and revision rejection, duplicate identity, immutable content,
+and forced/voluntary failure without random draws.
+
+In the preparation environment 187 independent methods corresponding to all
+engine JUnit wrappers (179 baseline + 8 new) compiled with Java 21 source/target
+and ran: 187 passed, zero failures. Maven Wrapper verify was attempted but could
+not download Maven 3.9.11. Developer-side Maven and CI are still required.
+The prior developer-provided log verified only the engine Maven command.
+
+Expected Maven engine count: 187, zero failures/errors/skipped. Apply on the
+existing feature branch after increment 1 has been committed.
+
+```powershell
+git status --short --branch
+git apply --check "$env:USERPROFILE\Downloads\CHR-03-04_Check_System_02.patch"
+git apply "$env:USERPROFILE\Downloads\CHR-03-04_Check_System_02.patch"
+git diff --check
+.\backend\mvnw.cmd -f backend/pom.xml -pl game-engine -am clean test
+.\backend\mvnw.cmd -f backend/pom.xml clean verify
+git status --short
+```

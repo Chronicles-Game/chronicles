@@ -19,7 +19,25 @@ public final class CheckService {
 
     public CheckResult resolve(CheckSubject subject,CheckRequest request,Set<String> facts,
                                Collection<ModifierBundle> bundles,ResolutionMethod method) {
-        Objects.requireNonNull(method);
+        return resolveInternal(subject,request,facts,bundles,method,Optional.empty());
+    }
+
+    /** The supplied catalog is an authoritative, already-approved campaign snapshot.
+     * A request reference alone never grants access to a custom rule.
+     */
+    public CheckResult resolve(CheckSubject subject,CheckRequest request,Set<String> facts,
+                               Collection<ModifierBundle> bundles,ResolutionMethod method,CheckRuleCatalog catalog) {
+        return resolveInternal(subject,request,facts,bundles,method,Optional.of(catalog));
+    }
+
+    private CheckResult resolveInternal(CheckSubject subject,CheckRequest request,Set<String> facts,
+                                        Collection<ModifierBundle> bundles,ResolutionMethod method,
+                                        Optional<CheckRuleCatalog> catalog) {
+        Objects.requireNonNull(subject); Objects.requireNonNull(request); Objects.requireNonNull(method);
+        catalog.ifPresent(c->c.validateScope(subject.campaign()));
+        Optional<CheckOutcomeRule> outcome=request.outcomeRule().map(ref->
+                catalog.orElseThrow(()->new IllegalArgumentException("Missing approved check rule catalog"))
+                        .require(ref,request.kind()));
         if (method==ResolutionMethod.VOLUNTARY_FAILURE && request.kind()!=CheckRequest.Kind.SAVING_THROW)
             throw new IllegalArgumentException("Voluntary failure requires a saving throw");
         var p=prepare(subject,request,facts,bundles);
@@ -27,7 +45,7 @@ public final class CheckService {
                 ?Optional.of(dice.rollD20(p.mode(),p.modifiers().extraDiceTerms(),p.modifiers().rollModifiers()))
                 :Optional.empty();
         return new CheckResult(subject.campaign().id(),subject.id(),subject.campaign().settings().rules(),
-                request,p.rank(),p.modifiers(),p.mode(),p.toolSkillAdvantage(),method,roll);
+                request,p.rank(),p.modifiers(),p.mode(),p.toolSkillAdvantage(),method,roll,outcome);
     }
 
     private Prepared prepare(CheckSubject subject,CheckRequest request,Set<String> facts,
