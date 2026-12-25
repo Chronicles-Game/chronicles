@@ -10,7 +10,7 @@ public record TrainingProfile(DefinitionRef ref,String name,DefinitionRef owner,
                               Map<DefinitionRef,ProficiencyRank> fixed,List<Choice> choices)
         implements CharacterDefinition {
     public enum Phase { CLASS_START, MULTICLASS, BACKGROUND, SPECIES, LINEAGE, FEATURE, ORIGIN_LANGUAGE }
-    public enum Options { EXPLICIT, ALL_SKILLS, ALL_LANGUAGES, TOOL_GROUPS }
+    public enum Options { EXPLICIT, ALL_SKILLS, ALL_SKILLS_AND_TOOLS, ALL_LANGUAGES, TOOL_GROUPS }
     public record Choice(DefinitionRef ref,ProficiencyRank rank,int count,Options kind,Set<DefinitionRef> options) {
         public Choice {
             Objects.requireNonNull(ref); Objects.requireNonNull(rank); Objects.requireNonNull(kind);
@@ -24,6 +24,9 @@ public record TrainingProfile(DefinitionRef ref,String name,DefinitionRef owner,
                 case EXPLICIT -> options;
                 case ALL_SKILLS -> catalog.definitions(SkillDefinition.class).stream()
                         .map(SkillDefinition::ref).collect(java.util.stream.Collectors.toUnmodifiableSet());
+                case ALL_SKILLS_AND_TOOLS -> catalog.definitions(CharacterDefinition.class).stream()
+                        .filter(d -> d instanceof SkillDefinition || d instanceof TrainingDefinition t && t.kind()==TrainingDefinition.Kind.TOOL)
+                        .map(CharacterDefinition::ref).collect(java.util.stream.Collectors.toUnmodifiableSet());
                 case ALL_LANGUAGES -> catalog.definitions(LanguageDefinition.class).stream()
                         .map(LanguageDefinition::ref).collect(java.util.stream.Collectors.toUnmodifiableSet());
                 case TOOL_GROUPS -> catalog.definitions(TrainingDefinition.class).stream()

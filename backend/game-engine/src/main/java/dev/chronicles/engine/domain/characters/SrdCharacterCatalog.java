@@ -95,7 +95,9 @@ final class SrdCharacterCatalog {
         b.background("Criminal",Set.of(DEXTERITY,CONSTITUTION,INTELLIGENCE),"Alert","Sleight of Hand","Stealth");
         b.background("Sage",Set.of(CONSTITUTION,INTELLIGENCE,WISDOM),"Magic Initiate (Wizard)","Arcana","History");
         b.background("Soldier",Set.of(STRENGTH,DEXTERITY,CONSTITUTION),"Savage Attacker","Athletics","Intimidation");
+        b.definitions.addAll(OfficialFeatCatalog.srd());
         b.definitions.addAll(OfficialTrainingCatalog.srd(b.definitions));
+        b.definitions.add(OfficialFeatCatalog.skilledTraining());
         return List.copyOf(b.definitions);
     }
 
@@ -134,7 +136,10 @@ final class SrdCharacterCatalog {
             Set<DefinitionRef> refs = new LinkedHashSet<>();
             for (String name : names) {
                 DefinitionRef feature = ref("feature",owner + ":" + name);
-                definitions.add(new FeatureDefinition(feature,name,kind));
+                if (feature.equals(ref("feature","species:Human:Versatile"))) {
+                    definitions.add(new FeatureDefinition(feature,name,kind,FeatureSelection.ORIGIN_FEAT_CHOICE,
+                            Optional.of(FeatureGrantRule.featChoice(Set.of(FeatureKind.ORIGIN_FEAT)))));
+                } else definitions.add(new FeatureDefinition(feature,name,kind));
                 refs.add(feature);
             }
             return refs;
@@ -167,7 +172,7 @@ final class SrdCharacterCatalog {
         void background(String name,Set<Ability> abilities,String feat,String... skills) {
             definitions.add(new BackgroundDefinition(ref("background",name),name,abilities,
                     List.of(List.of(1,2),List.of(1,1,1)),20,skillRefs(skills),
-                    features("background:" + name,FeatureKind.ORIGIN_FEAT,feat)));
+                    Set.of(OfficialFeatCatalog.srdOriginRef(feat))));
         }
     }
 }

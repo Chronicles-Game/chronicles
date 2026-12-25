@@ -33,7 +33,17 @@ final class OfficialFeatureSchedules {
                         if (key.equals("Ability Score Improvement")) selection = FeatureSelection.ELIGIBLE_FEAT;
                         if (key.equals("Epic Boon")) selection = FeatureSelection.EPIC_BOON_OR_ELIGIBLE_FEAT;
                     }
-                    sink.add(new FeatureDefinition(id,key,kind,selection,OfficialAdvancementGrants.forMilestone(id,selection)));
+                    if (key.equals("Fighting Style") || key.equals("Additional Fighting Style"))
+                        selection = FeatureSelection.FIGHTING_STYLE_FEAT_CHOICE;
+                    // Tags are assigned once from reviewed official schedule data,
+                    // not interpreted from runtime or player-supplied display names.
+                    Set<FeatureCapability> capabilities = switch (key) {
+                        case "Fighting Style", "Additional Fighting Style" -> Set.of(FeatureCapability.FIGHTING_STYLE);
+                        case "Spellcasting" -> Set.of(FeatureCapability.SPELLCASTING);
+                        default -> Set.of();
+                    };
+                    sink.add(new FeatureDefinition(id,key,kind,selection,OfficialAdvancementGrants.forMilestone(id,selection),
+                            Optional.empty(),capabilities));
                     return id;
                 }));
             }

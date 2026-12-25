@@ -93,7 +93,7 @@ final class Phb2024CharacterCatalog {
         void background(String name,Set<Ability> abilities,String feat,String firstSkill,String secondSkill) {
             DefinitionRef featRef = originFeats.computeIfAbsent(feat, key -> {
                 DefinitionRef id = ref("feature","origin-feat:" + key);
-                definitions.add(new FeatureDefinition(id,key,FeatureKind.ORIGIN_FEAT));
+                definitions.add(FeatureDefinition.feat(id,key,FeatureKind.ORIGIN_FEAT,FeatRule.once()));
                 return id;
             });
             definitions.add(new BackgroundDefinition(ref("background",name),name,abilities,

@@ -20,12 +20,19 @@ public record FeatureAcquisition(Milestone milestone,Selection selection) {
         }
     }
 
-    public record Selection(Map<DefinitionRef,List<DefinitionRef>> options,Map<Ability,Integer> abilityIncreases) {
+    public record Selection(Map<DefinitionRef,List<DefinitionRef>> options,Map<Ability,Integer> abilityIncreases, Optional<DefinitionRef> selectedFeat) {
+        public Selection(Map<DefinitionRef,List<DefinitionRef>> options,Map<Ability,Integer> abilityIncreases) {
+            this(options,abilityIncreases,Optional.empty());
+        }
+        public static Selection feat(DefinitionRef ref,Map<DefinitionRef,List<DefinitionRef>> options,Map<Ability,Integer> increases) {
+            return new Selection(options,increases,Optional.of(ref));
+        }
         public Selection {
             Map<DefinitionRef,List<DefinitionRef>> copy = new HashMap<>();
             Map.copyOf(options).forEach((ref,selected) -> copy.put(ref,List.copyOf(selected)));
             options = Map.copyOf(copy);
             abilityIncreases = Map.copyOf(abilityIncreases);
+            Objects.requireNonNull(selectedFeat);
         }
         public static Selection none() { return new Selection(Map.of(),Map.of()); }
     }

@@ -2,6 +2,7 @@ package dev.chronicles.engine.domain.characters;
 
 import dev.chronicles.engine.domain.characters.CharacterDefinition.*;
 import dev.chronicles.engine.domain.characters.TrainingProfile.Phase;
+import dev.chronicles.engine.domain.characters.FeatureAcquisition.Milestone;
 import dev.chronicles.engine.domain.common.DefinitionRef;
 import java.util.*;
 
@@ -89,6 +90,25 @@ public record CharacterOrigin(DefinitionRef startingClass, Optional<DefinitionRe
         return Set.copyOf(result);
     }
 
+    /** Exact feat-grant occurrences from the selected origin, without executing any trait effects. */
+    Map<Milestone,FeatureGrantRule> originFeatGrants(CharacterCatalog catalog) {
+        Map<Milestone,FeatureGrantRule> grants = new HashMap<>();
+        var bg = catalog.require(background,BackgroundDefinition.class);
+        bg.originFeatRefs().forEach(ref -> grants.put(new Milestone(background,1,ref),FeatureGrantRule.fixedOriginFeat(ref)));
+        addTraitGrants(catalog,species,catalog.require(species,SpeciesDefinition.class).traitRefs(),grants);
+        catalog.validateLineage(species,lineage).ifPresent(l -> addTraitGrants(catalog,l.ref(),l.declaredFeatureRefs(),grants));
+        return Map.copyOf(grants);
+    }
+
+    private static void addTraitGrants(CharacterCatalog catalog,DefinitionRef owner,Set<DefinitionRef> traits,
+                                       Map<Milestone,FeatureGrantRule> grants) {
+        for (var ref : traits) {
+            var trait = catalog.require(ref,FeatureDefinition.class);
+            trait.grantRule().filter(r -> r.featGrant().isPresent())
+                    .ifPresent(rule -> grants.put(new Milestone(owner,1,ref),rule));
+        }
+    }
+
     /** Cross-check saved provenance against this character's actual initial selections.
      * Trusted saved data is not a fresh creation command or a replay of the original dice.
      */
@@ -132,6 +152,7 @@ public record CharacterOrigin(DefinitionRef startingClass, Optional<DefinitionRe
         startingSubclass.ifPresent(sub -> catalog.require(sub, SubclassDefinition.class)
                 .declaredFeaturesByLevel().getOrDefault(1, Set.of()).forEach(f ->
                         startingGrants.add(new FeatureAcquisition.Milestone(sub, 1, f))));
+        startingGrants.addAll(originFeatGrants(catalog).keySet());
         Set<FeatureAcquisition.Milestone> acquired = new HashSet<>();
         acquisitions.forEach(acquisition -> acquired.add(acquisition.milestone()));
         if (!acquired.containsAll(startingGrants)) throw new IllegalArgumentException("Missing starting feature acquisition");

@@ -65,21 +65,21 @@ public final class CharacterSheetProjector {
         if (catalog.isPresent()) {
             CharacterCatalog cat = catalog.get();
             cat.validateScope(campaign);
-            for (var skill : ordered(cat.definitions(SkillDefinition.class))) {
+            for (var skill : ordered(cat,cat.definitions(SkillDefinition.class))) {
                 var rank = rank(snapshot.proficiencies(),cat,skill.ref(),recordedOrigin);
                 var check = rank.map(r -> roll(character.abilities(),skill.usualAbility(),pb,r,context,
                         Set.of(ModifierTarget.ABILITY_CHECK, ModifierTarget.abilityCheck(skill.usualAbility()),
                                 ModifierTarget.skill(skill.ref())),active));
-                skills.add(new SkillView(view(skill),skill.usualAbility(),rank,check));
+                skills.add(new SkillView(view(cat,skill),skill.usualAbility(),rank,check));
             }
-            for (var definition : ordered(cat.definitions(TrainingDefinition.class))) {
+            for (var definition : ordered(cat,cat.definitions(TrainingDefinition.class))) {
                 if (definition.kind()==TrainingDefinition.Kind.SAVING_THROW
                         || definition.kind()==TrainingDefinition.Kind.TOOL_GROUP) continue;
                 var rank = snapshot.proficiencies().rank(cat,definition.ref());
-                if (rank != ProficiencyRank.NONE) training.add(new TrainingView(view(definition),definition.kind(),rank));
+                if (rank != ProficiencyRank.NONE) training.add(new TrainingView(view(cat,definition),definition.kind(),rank));
             }
-            for (var language : ordered(cat.definitions(LanguageDefinition.class))) {
-                if (snapshot.proficiencies().knowsLanguage(cat,language.ref())) languages.add(view(language));
+            for (var language : ordered(cat,cat.definitions(LanguageDefinition.class))) {
+                if (snapshot.proficiencies().knowsLanguage(cat,language.ref())) languages.add(view(cat,language));
             }
 
             var perception = rank(snapshot.proficiencies(),cat,SrdCharacterCatalog.ref("skill","Perception"),recordedOrigin);
@@ -88,11 +88,11 @@ public final class CharacterSheetProjector {
 
             if (snapshot.origin().isPresent()) {
                 var selected = snapshot.origin().orElseThrow();
-                origin = Optional.of(new OriginView(view(cat.require(selected.startingClass(),ClassDefinition.class)),
-                        selected.startingSubclass().map(ref -> view(cat.require(ref,SubclassDefinition.class))),
-                        view(cat.require(selected.species(),SpeciesDefinition.class)),selected.size(),
-                        view(cat.require(selected.background(),BackgroundDefinition.class)),
-                        selected.lineage().map(ref -> view(cat.require(ref,LineageDefinition.class))),
+                origin = Optional.of(new OriginView(view(cat,cat.require(selected.startingClass(),ClassDefinition.class)),
+                        selected.startingSubclass().map(ref -> view(cat,cat.require(ref,SubclassDefinition.class))),
+                        view(cat,cat.require(selected.species(),SpeciesDefinition.class)),selected.size(),
+                        view(cat,cat.require(selected.background(),BackgroundDefinition.class)),
+                        selected.lineage().map(ref -> view(cat,cat.require(ref,LineageDefinition.class))),
                         selected.lineageSpellcastingAbility(),views(cat,selected.languages(cat)),
                         views(cat,selected.originFeatureRefs(cat))));
                 int baseSpeed = selected.baseSpeedFeet(cat);
@@ -104,8 +104,8 @@ public final class CharacterSheetProjector {
             var capacity = CharacterCapacity.project(campaign,cat,snapshot.classLevels().orElseThrow(),character.abilities());
             for (var cls : capacity.classes()) {
                 var definition = cat.require(cls.entry().characterClass(),ClassDefinition.class);
-                var classView = view(definition);
-                var subView = cls.entry().subclass().map(ref -> view(cat.require(ref,SubclassDefinition.class)));
+                var classView = view(cat,definition);
+                var subView = cls.entry().subclass().map(ref -> view(cat,cat.require(ref,SubclassDefinition.class)));
                 classes.add(new ClassView(classView,cls.entry().level(),subView,cls.classValues(),
                         cls.subclassValues(),cls.spellcasting()));
                 descriptors.put(CharacterCapacity.hitDiceResourceRef(definition.ref()),
@@ -123,14 +123,15 @@ public final class CharacterSheetProjector {
                                 OptionalInt.of(entry.getKey()),OptionalInt.empty()));
             }
             capacity.pactSlots().forEach((owner,slots) -> descriptors.put(CharacterCapacity.pactResourceRef(owner),
-                    new ResourceDescriptor(ResourceKind.PACT_SLOT,Optional.of(view(cat.require(owner,ClassDefinition.class))),
+                    new ResourceDescriptor(ResourceKind.PACT_SLOT,Optional.of(view(cat,cat.require(owner,ClassDefinition.class))),
                             Optional.empty(),OptionalInt.of(slots.level()),OptionalInt.empty())));
             spellCapacity = Optional.of(new SpellCapacityView(capacity.ordinarySlots(),capacity.pactSlots()));
 
             for (var acquisition : snapshot.featureAcquisitions()) {
                 var milestone = acquisition.milestone();
-                features.add(new FeatureView(view(cat.require(milestone.feature(),FeatureDefinition.class)),
-                        view(cat.require(milestone.owner(),CharacterDefinition.class)),milestone.classLevel(),acquisition.selection()));
+                features.add(new FeatureView(view(cat,cat.require(milestone.feature(),FeatureDefinition.class)),
+                        view(cat,cat.require(milestone.owner(),CharacterDefinition.class)),milestone.classLevel(),acquisition.selection(),
+                        FeatAcquisitionService.acquiredFeatRef(cat,acquisition).map(ref -> view(cat,cat.require(ref,FeatureDefinition.class)))));
             }
         }
 
@@ -156,16 +157,16 @@ public final class CharacterSheetProjector {
                 projection.rollMode(),projection.extraDiceTerms());
     }
 
-    private static <T extends CharacterDefinition> List<T> ordered(List<T> definitions) {
-        return definitions.stream().sorted(Comparator.comparing((T d) -> d.name(),String.CASE_INSENSITIVE_ORDER)
+    private static <T extends CharacterDefinition> List<T> ordered(CharacterCatalog cat,List<T> definitions) {
+        return definitions.stream().sorted(Comparator.comparing((T d) -> cat.displayName(d.ref()),String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(d -> d.ref().id())).toList();
     }
-    private static ReferenceView view(CharacterDefinition definition) {
-        return new ReferenceView(definition.ref(),definition.name());
+    private static ReferenceView view(CharacterCatalog cat,CharacterDefinition definition) {
+        return new ReferenceView(definition.ref(),cat.displayName(definition.ref()));
     }
     private static List<ReferenceView> views(CharacterCatalog catalog, Set<DefinitionRef> refs) {
-        return ordered(refs.stream().map(ref -> catalog.require(ref,CharacterDefinition.class)).toList())
-                .stream().map(CharacterSheetProjector::view).toList();
+        return ordered(catalog,refs.stream().map(ref -> catalog.require(ref,CharacterDefinition.class)).toList())
+                .stream().map(definition -> view(catalog,definition)).toList();
     }
 
     private record ResourceDescriptor(ResourceKind kind, Optional<ReferenceView> owner, Optional<String> metricKey,

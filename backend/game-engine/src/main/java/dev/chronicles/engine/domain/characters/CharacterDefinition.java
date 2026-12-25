@@ -14,9 +14,16 @@ public sealed interface CharacterDefinition permits SkillDefinition,
     String name();
 
     enum Size { TINY, SMALL, MEDIUM, LARGE, HUGE, GARGANTUAN }
-    enum FeatureKind { CLASS_FEATURE, SUBCLASS_FEATURE, SPECIES_TRAIT, ORIGIN_FEAT }
+    enum FeatureKind {
+        CLASS_FEATURE, SUBCLASS_FEATURE, SPECIES_TRAIT, ORIGIN_FEAT, GENERAL_FEAT, FIGHTING_STYLE_FEAT, EPIC_BOON_FEAT;
+        public boolean isFeat() {
+            return this == ORIGIN_FEAT || this == GENERAL_FEAT || this == FIGHTING_STYLE_FEAT || this == EPIC_BOON_FEAT;
+        }
+    }
+    /** Explicit capabilities required by feats; not inferred from display names. */
+    enum FeatureCapability { FIGHTING_STYLE, SPELLCASTING }
     /** Declared feat-selection milestone only; UNSPECIFIED does not mean no other choices. */
-    enum FeatureSelection { UNSPECIFIED, ELIGIBLE_FEAT, EPIC_BOON_OR_ELIGIBLE_FEAT }
+    enum FeatureSelection { UNSPECIFIED, ELIGIBLE_FEAT, EPIC_BOON_OR_ELIGIBLE_FEAT, ORIGIN_FEAT_CHOICE, FIGHTING_STYLE_FEAT_CHOICE }
 
     record ClassDefinition(DefinitionRef ref, String name, int hitDieSides, int maximumClassLevel,
                            int subclassLevel, List<Map<Ability,Integer>> multiclassAbilityAlternatives,
@@ -180,7 +187,18 @@ public sealed interface CharacterDefinition permits SkillDefinition,
 
     /** Identity, label and optional explicit acquisition rules. The owning subsystem implements execution. */
     record FeatureDefinition(DefinitionRef ref, String name, FeatureKind kind,
-                             FeatureSelection selection,Optional<FeatureGrantRule> grantRule) implements CharacterDefinition {
+                             FeatureSelection selection,Optional<FeatureGrantRule> grantRule,
+                             Optional<FeatRule> featRule,Set<FeatureCapability> capabilities) implements CharacterDefinition {
+        /** Compatibility with existing features and unresolved origin metadata. */
+        public FeatureDefinition(DefinitionRef ref,String name,FeatureKind kind,FeatureSelection selection,
+                                 Optional<FeatureGrantRule> grantRule) {
+            this(ref,name,kind,selection,grantRule,Optional.empty(),Set.of());
+        }
+        public static FeatureDefinition feat(DefinitionRef ref,String name,FeatureKind kind,FeatRule rule) {
+            if (!kind.isFeat()) throw new IllegalArgumentException("Expected feat category");
+            return new FeatureDefinition(ref,name,kind,FeatureSelection.UNSPECIFIED,Optional.empty(),
+                    Optional.of(rule),Set.of());
+        }
         public FeatureDefinition(DefinitionRef ref, String name, FeatureKind kind) {
             this(ref,name,kind,FeatureSelection.UNSPECIFIED,Optional.empty());
         }
@@ -193,16 +211,38 @@ public sealed interface CharacterDefinition permits SkillDefinition,
             Objects.requireNonNull(kind,"kind");
             Objects.requireNonNull(selection,"selection");
             Objects.requireNonNull(grantRule,"grantRule");
-            if (grantRule.isPresent() && kind != FeatureKind.CLASS_FEATURE && kind != FeatureKind.SUBCLASS_FEATURE) {
-                throw new IllegalArgumentException("Advancement grant requires a class or subclass feature");
+            Objects.requireNonNull(featRule,"featRule");
+            capabilities = Set.copyOf(capabilities);
+            if (featRule.isPresent() && !kind.isFeat()
+                    || kind.isFeat() && kind != FeatureKind.ORIGIN_FEAT && featRule.isEmpty())
+                throw new IllegalArgumentException("Feat metadata requires a feat category");
+            if (!capabilities.isEmpty() && kind != FeatureKind.CLASS_FEATURE && kind != FeatureKind.SUBCLASS_FEATURE)
+                throw new IllegalArgumentException("Class feature capabilities require a class/subclass feature");
+            boolean classFeature = kind == FeatureKind.CLASS_FEATURE || kind == FeatureKind.SUBCLASS_FEATURE;
+            var featGrant = grantRule.flatMap(FeatureGrantRule::featGrant);
+            boolean originChoice = kind == FeatureKind.SPECIES_TRAIT && selection == FeatureSelection.ORIGIN_FEAT_CHOICE;
+            if (grantRule.isPresent() && !classFeature && !originChoice) {
+                throw new IllegalArgumentException("Grant requires a class/subclass feature or a declared origin feat trait");
+            }
+            if (selection == FeatureSelection.ORIGIN_FEAT_CHOICE && (!originChoice || featGrant.isEmpty()
+                    || !featGrant.orElseThrow().allowedKinds().equals(Set.of(FeatureKind.ORIGIN_FEAT)))) {
+                throw new IllegalArgumentException("Origin feat trait must grant only origin feats");
+            }
+            if (selection == FeatureSelection.FIGHTING_STYLE_FEAT_CHOICE && (!classFeature || featGrant.isEmpty()
+                    || !featGrant.orElseThrow().allowedKinds().equals(Set.of(FeatureKind.FIGHTING_STYLE_FEAT))
+                    || !capabilities.contains(FeatureCapability.FIGHTING_STYLE))) {
+                throw new IllegalArgumentException("Fighting style source must declare its capability and category");
             }
             if (grantRule.isPresent() && selection != FeatureSelection.UNSPECIFIED
+                    && grantRule.get().featGrant().isEmpty()
                     && (selection != FeatureSelection.ELIGIBLE_FEAT || grantRule.get().abilityIncrease().isEmpty())) {
                 throw new IllegalArgumentException("Feat milestone requires a supported feat resolution");
             }
-            if (selection != FeatureSelection.UNSPECIFIED
-                    && kind != FeatureKind.CLASS_FEATURE && kind != FeatureKind.SUBCLASS_FEATURE) {
-                throw new IllegalArgumentException("Feat-selection milestones require a class or subclass feature");
+            if (featGrant.isPresent() && (selection==FeatureSelection.UNSPECIFIED
+                    || featGrant.orElseThrow().fixedFeat().isPresent() && !originChoice))
+                throw new IllegalArgumentException("Feat choice requires a declared selection milestone");
+            if (selection != FeatureSelection.UNSPECIFIED && !classFeature && !originChoice) {
+                throw new IllegalArgumentException("Feat-selection milestone has an invalid feature kind");
             }
         }
     }

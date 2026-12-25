@@ -62,7 +62,12 @@ public record CharacterSheet(UUID id, UUID campaignId, CharacterProfile profile,
     }
     /** Acquired right/selection, not a declaration that its full action is implemented. */
     public record FeatureView(ReferenceView feature, ReferenceView owner, int classLevel,
-                              FeatureAcquisition.Selection selection) {}
+                              FeatureAcquisition.Selection selection, Optional<ReferenceView> selectedFeat) {
+        public FeatureView(ReferenceView feature,ReferenceView owner,int classLevel,FeatureAcquisition.Selection selection) {
+            this(feature,owner,classLevel,selection,Optional.empty());
+        }
+        public FeatureView { Objects.requireNonNull(selectedFeat); }
+    }
     public record ResourceView(ResourcePoolSnapshot balance, ResourceKind kind, Optional<ReferenceView> owner,
                                Optional<String> metricKey, OptionalInt spellRank, OptionalInt hitDieSides) {}
     /** Spell slot capacity, not a list of learned, prepared or available-to-cast spells. */

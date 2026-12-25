@@ -29,11 +29,11 @@ final class OfficialAdvancementGrants {
 
     static Optional<FeatureGrantRule> forMilestone(DefinitionRef ref,FeatureSelection selection) {
         if (selection==FeatureSelection.ELIGIBLE_FEAT) {
-            // Currently only the Ability Score Improvement feat is supported here.
-            // Other eligible feats remain the responsibility of the Feat System.
-            return Optional.of(FeatureGrantRule.abilityIncrease(
-                    new FeatureGrantRule.AbilityIncrease(4,20,List.of(List.of(2),List.of(1,1)))));
+            return Optional.of(FeatureGrantRule.legacyAsiChoice());
         }
+        if (selection==FeatureSelection.EPIC_BOON_OR_ELIGIBLE_FEAT) return Optional.of(FeatureGrantRule.featChoice());
+        if (selection==FeatureSelection.FIGHTING_STYLE_FEAT_CHOICE)
+            return Optional.of(FeatureGrantRule.featChoice(Set.of(CharacterDefinition.FeatureKind.FIGHTING_STYLE_FEAT)));
         return UNLOCKS.contains(ref) ? Optional.of(FeatureGrantRule.unlock()) : Optional.empty();
     }
 }

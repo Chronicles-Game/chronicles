@@ -27,8 +27,10 @@ public final class FeatureAdvancement {
             blockers = List.copyOf(blockers);
             trainingRequests = List.copyOf(trainingRequests);
         }
+        public List<Milestone> orderedGrantCandidates() { return FeatureAdvancement.orderedGrantCandidates(grants); }
+        public boolean requiresGrantOrder() { return FeatureAdvancement.requiresGrantOrder(grants); }
     }
-    record Resolution(AbilityScores abilities,List<FeatureAcquisition> acquisitions) {
+    record Resolution(AbilityScores abilities,List<FeatureAcquisition> acquisitions,ProficiencyState proficiencies) {
         Resolution { acquisitions = List.copyOf(acquisitions); }
     }
 
@@ -82,11 +84,9 @@ public final class FeatureAdvancement {
                 }
             }
         }
-        if(grants.values().stream().filter(r -> r.abilityIncrease().isPresent()).count()>1) {
-            blockers.add("Multiple ability-increase milestones need an ordered resolution");
-        }
         grants.keySet().stream().sorted(Comparator.comparing((Milestone m) -> m.owner().id())
                 .thenComparingInt(Milestone::classLevel).thenComparing(m -> m.feature().id()))
+                .filter(m -> grants.get(m).featGrant().isEmpty())
                 .forEach(m -> ProficiencySystem.featureRequest(catalog,m).ifPresent(training::add));
         return new Preview(plan,grants,blockers,training);
     }
@@ -129,20 +129,40 @@ public final class FeatureAdvancement {
                 && b.highestClassSlotLevel() >= a.highestClassSlotLevel();
     }
 
-    static Resolution resolve(Preview preview,AbilityScores scores,List<FeatureAcquisition> current,
-                              Map<Milestone,Selection> selections) {
+    static Resolution resolve(Campaign campaign,CharacterCatalog catalog,Preview preview,AbilityScores scores,ProficiencyState training,List<FeatureAcquisition> current,
+                              Map<Milestone,Selection> selections,List<Milestone> grantOrder) {
         if (!preview.blockers().isEmpty()) throw new IllegalArgumentException(String.join("; ",preview.blockers()));
-        return resolveGrants(preview.grants(), preview.plan().nextLevels().totalLevel(), scores, current, selections);
+        return resolveGrants(campaign,catalog,preview.grants(),preview.plan().nextLevels(),scores,training,current,selections,grantOrder);
     }
 
-    static Resolution resolveGrants(Map<Milestone,FeatureGrantRule> grants, int nextLevel, AbilityScores scores,
-                                    List<FeatureAcquisition> current, Map<Milestone,Selection> selections) {
+    static Resolution resolveGrants(Campaign campaign,CharacterCatalog catalog,Map<Milestone,FeatureGrantRule> grants,ClassLevels levels,AbilityScores scores,ProficiencyState training,
+                                    List<FeatureAcquisition> current, Map<Milestone,Selection> selections,List<Milestone> grantOrder) {
+        return resolveOrdered(campaign,catalog,grants,levels,scores,training,current,selections,
+                orderedMilestones(grants,grantOrder));
+    }
+
+    /** Resolve the exact prefix in the same context and order as the final command. */
+    static Resolution resolveBeforeFeat(Campaign campaign,CharacterCatalog catalog,Map<Milestone,FeatureGrantRule> grants,
+                                       ClassLevels levels,AbilityScores scores,ProficiencyState training,
+                                       List<FeatureAcquisition> current,FeatPreview.Request request) {
+        var target = grants.get(request.milestone());
+        if (target == null || target.featGrant().isEmpty())
+            throw new IllegalArgumentException("Not an authorized feat milestone");
+        var ordered = orderedMilestones(grants,request.grantOrder());
+        var prefix = ordered.subList(0,ordered.indexOf(request.milestone()));
+        return resolveOrdered(campaign,catalog,grants,levels,scores,training,current,request.earlierSelections(),prefix);
+    }
+
+    private static Resolution resolveOrdered(Campaign campaign,CharacterCatalog catalog,Map<Milestone,FeatureGrantRule> grants,
+                                             ClassLevels levels,AbilityScores scores,ProficiencyState training,
+                                             List<FeatureAcquisition> current,Map<Milestone,Selection> selections,List<Milestone> ordered) {
+        int nextLevel = levels.totalLevel();
         selections = Map.copyOf(selections);
         Set<Milestone> required = new HashSet<>();
-        grants.forEach((key,rule) -> { if (rule.requiresSelection()) required.add(key); });
+        for (Milestone key : ordered) if (grants.get(key).requiresSelection()) required.add(key);
         if (!required.equals(selections.keySet())) throw new IllegalArgumentException("Missing or unexpected feature selections");
 
-        Set<DefinitionRef> acquired = new HashSet<>();
+        Set<DefinitionRef> acquired = new HashSet<>(FeatAcquisitionService.allRefs(catalog,current));
         Set<Milestone> existing = new HashSet<>();
         for (var item : current) {
             acquired.add(item.milestone().feature());
@@ -153,32 +173,98 @@ public final class FeatureAdvancement {
         ChoiceContext context = new ChoiceContext(nextLevel,scores,acquired);
         AbilityScores resulting = scores;
         List<FeatureAcquisition> updated = new ArrayList<>(current);
-        List<Milestone> ordered = grants.keySet().stream().sorted(
-                Comparator.comparing((Milestone m) -> m.owner().id())
-                        .thenComparingInt(Milestone::classLevel).thenComparing(m -> m.feature().id())).toList();
         for (Milestone key : ordered) {
             if (!existing.add(key)) throw new IllegalArgumentException("Feature milestone already acquired");
             FeatureGrantRule rule = grants.get(key);
             Selection selection = selections.getOrDefault(key,Selection.none());
+            if (rule.featGrant().isPresent()) {
+                var feat = FeatAcquisitionService.resolve(campaign,catalog,levels,resulting,training,updated,key,
+                        rule.featGrant().orElseThrow(),selection);
+                resulting = feat.abilities(); training = feat.proficiency(); selection = feat.selection();
+                updated.add(new FeatureAcquisition(key,selection));
+                continue;
+            }
+            if (selection.selectedFeat().isPresent()) throw new IllegalArgumentException("Unexpected feat choice");
             if (rule.abilityIncrease().isPresent()) {
                 if (!selection.options().isEmpty()) throw new IllegalArgumentException("Unexpected group selection");
-                resulting = rule.abilityIncrease().get().apply(nextLevel,resulting,selection.abilityIncreases());
+                resulting = rule.abilityIncrease().get().apply(nextLevel,resulting,selection.abilityIncreases(),
+                        campaign.settings().rules().mode(),catalog.sourceOf(key.feature()));
             } else {
                 if (!selection.abilityIncreases().isEmpty()) throw new IllegalArgumentException("Unexpected ability increase");
                 ChoiceResolver.validate(rule.groups(),context,selection.options());
             }
             updated.add(new FeatureAcquisition(key,selection));
         }
-        return new Resolution(resulting,updated);
+        return new Resolution(resulting,updated,training);
+    }
+
+    private static final Comparator<Milestone> MILESTONE_COMPARATOR =
+            Comparator.comparing((Milestone m) -> m.owner().id()).thenComparingInt(Milestone::classLevel)
+                    .thenComparing(m -> m.feature().id());
+
+    private static int phase(FeatureGrantRule rule) {
+        if (rule.featGrant().isPresent()) return 2;
+        if (rule.abilityIncrease().isPresent()) return 1;
+        return 0;
+    }
+
+    static List<Milestone> orderedGrantCandidates(Map<Milestone,FeatureGrantRule> grants) {
+        return grants.keySet().stream().filter(m -> phase(grants.get(m))>0)
+                .sorted(Comparator.comparingInt((Milestone m) -> phase(grants.get(m))).thenComparing(MILESTONE_COMPARATOR))
+                .toList();
+    }
+
+    static boolean requiresGrantOrder(Map<Milestone,FeatureGrantRule> grants) {
+        return grants.values().stream().filter(r -> phase(r)==1).count()>1
+                || grants.values().stream().filter(r -> phase(r)==2).count()>1;
+    }
+
+    /** Independent ordinary grants always precede ability increases, then feats.
+     * Multiple order-sensitive grants in a phase require an explicit permutation
+     * of the exact authorized milestones. No UUID iteration order decides prerequisites.
+     */
+    private static List<Milestone> orderedMilestones(Map<Milestone,FeatureGrantRule> grants,List<Milestone> grantOrder) {
+        var candidates = orderedGrantCandidates(grants);
+        var requested = List.copyOf(grantOrder);
+        if (requested.isEmpty()) {
+            if (requiresGrantOrder(grants)) throw new IllegalArgumentException("Explicit feature grant order required");
+            requested = candidates;
+        } else {
+            if (requested.size()!=candidates.size() || !new HashSet<>(requested).equals(new HashSet<>(candidates)))
+                throw new IllegalArgumentException("Feature grant order must contain every ordered milestone exactly once");
+            int previous = 0;
+            for (Milestone m : requested) {
+                int phase = phase(grants.get(m));
+                if (phase < previous) throw new IllegalArgumentException("Ability grants must precede feat grants");
+                previous = phase;
+            }
+        }
+        List<Milestone> ordered = new ArrayList<>(grants.keySet().stream()
+                .filter(m -> phase(grants.get(m))==0).sorted(MILESTONE_COMPARATOR).toList());
+        ordered.addAll(requested);
+        return List.copyOf(ordered);
     }
 
     /** Restore only catalog-backed acquisitions for actual attained class/subclass levels.
      * Historical prerequisites are not rerun against today's scores; the save is trusted
      * and selections are checked for identity, structure and the declared rule.
      */
-    static void validateSaved(CharacterCatalog catalog,ClassLevels levels,List<FeatureAcquisition> acquisitions) {
+    static void validateSaved(CharacterCatalog catalog,ClassLevels levels,List<FeatureAcquisition> acquisitions,
+                              Optional<CharacterOrigin> origin,ProficiencyState training) {
+        Set<DefinitionRef> seenFeats = new HashSet<>();
+        Set<Milestone> seenMilestones = new HashSet<>();
+        origin.ifPresent(o -> o.validateSelection(catalog));
+        var originGrants = origin.map(o -> o.originFeatGrants(catalog)).orElse(Map.of());
         for (FeatureAcquisition acquisition : acquisitions) {
             Milestone milestone = acquisition.milestone();
+            if (!seenMilestones.add(milestone)) throw new IllegalArgumentException("Duplicate saved milestone");
+            if (originGrants.containsKey(milestone)) {
+                var o = origin.orElseThrow();
+                var startingLevels = ClassLevels.start(catalog,o.startingClass(),o.startingSubclass());
+                FeatAcquisitionService.validateSaved(catalog,startingLevels,training,acquisition,
+                        originGrants.get(milestone).featGrant().orElseThrow(),seenFeats);
+                continue;
+            }
             ClassLevels.Entry entry = levels.entries().stream()
                     .filter(e -> e.characterClass().equals(milestone.owner()) || e.subclass().filter(milestone.owner()::equals).isPresent())
                     .findFirst().orElseThrow(() -> new IllegalArgumentException("Feature owner is not allocated"));
@@ -191,6 +277,11 @@ public final class FeatureAdvancement {
             FeatureGrantRule rule = catalog.require(milestone.feature(),FeatureDefinition.class).grantRule()
                     .orElseThrow(() -> new IllegalArgumentException("Saved feature has no supported acquisition rule"));
             Selection selection = acquisition.selection();
+            if (rule.featGrant().isPresent()) {
+                FeatAcquisitionService.validateSaved(catalog,levels,training,acquisition,rule.featGrant().orElseThrow(),seenFeats);
+                continue;
+            }
+            if (selection.selectedFeat().isPresent()) throw new IllegalArgumentException("Unexpected saved feat choice");
             if (rule.abilityIncrease().isPresent()) {
                 if (!selection.options().isEmpty() || levels.totalLevel()<rule.abilityIncrease().get().minimumTotalLevel()) {
                     throw new IllegalArgumentException("Invalid saved ability increase");
