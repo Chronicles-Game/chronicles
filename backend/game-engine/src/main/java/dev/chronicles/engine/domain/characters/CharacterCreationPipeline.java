@@ -41,12 +41,18 @@ public final class CharacterCreationPipeline {
         }
         /** Whether engine subsystem support exists, not whether player choices have been submitted. */
         public boolean supported() { return blockers.isEmpty(); }
+        public List<Milestone> orderedGrantCandidates() { return FeatureAdvancement.orderedGrantCandidates(featureGrants); }
+        public boolean requiresGrantOrder() { return FeatureAdvancement.requiresGrantOrder(featureGrants); }
     }
 
     /** Player choices; no authoritative HP, XP, resources, grants, inventory or catalog definitions. */
     public record Request(CharacterCreation.Draft draft, CharacterProfile profile,
                           Map<DefinitionRef, List<DefinitionRef>> trainingSelections,
-                          Map<Milestone, Selection> featureSelections) {
+                          Map<Milestone, Selection> featureSelections,List<Milestone> grantOrder) {
+        public Request(CharacterCreation.Draft draft, CharacterProfile profile,
+                       Map<DefinitionRef,List<DefinitionRef>> trainingSelections,Map<Milestone,Selection> featureSelections) {
+            this(draft,profile,trainingSelections,featureSelections,List.of());
+        }
         public Request {
             Objects.requireNonNull(draft, "draft");
             Objects.requireNonNull(profile, "profile");
@@ -54,6 +60,7 @@ public final class CharacterCreationPipeline {
             Map.copyOf(trainingSelections).forEach((key, value) -> trainingCopy.put(key, List.copyOf(value)));
             trainingSelections = Map.copyOf(trainingCopy);
             featureSelections = Map.copyOf(featureSelections);
+            grantOrder = List.copyOf(grantOrder);
         }
     }
 
@@ -71,10 +78,24 @@ public final class CharacterCreationPipeline {
             var sub = catalog.require(ref, SubclassDefinition.class);
             collectGrants(catalog, ref, sub.declaredFeaturesByLevel().getOrDefault(1, Set.of()), grants, blockers);
         });
+        var originGrants = origin.originFeatGrants(catalog);
+        grants.putAll(originGrants);
+        Set<DefinitionRef> handled = new HashSet<>();
+        for (var entry : originGrants.entrySet()) {
+            handled.add(entry.getKey().feature());
+            var fixed = entry.getValue().featGrant().orElseThrow().fixedFeat();
+            fixed.ifPresent(ref -> {
+                var definition = catalog.require(ref,FeatureDefinition.class);
+                if (definition.featRule().flatMap(FeatRule::benefit).isEmpty())
+                    blockers.add(new Blocker(BlockerCode.ORIGIN_FEAT,ref,
+                            "Origin feat requires explicit acquisition/execution resolution: "+definition.name()));
+            });
+        }
         for (var feature : ordered(origin.originFeatureRefs(catalog))) {
-            var definition = catalog.require(feature, FeatureDefinition.class);
-            BlockerCode code = definition.kind() == FeatureKind.ORIGIN_FEAT ? BlockerCode.ORIGIN_FEAT : BlockerCode.ORIGIN_FEATURE;
-            blockers.add(new Blocker(code, feature, "Origin feature requires explicit acquisition/execution resolution: " + definition.name()));
+            if (handled.contains(feature)) continue;
+            var definition = catalog.require(feature,FeatureDefinition.class);
+            blockers.add(new Blocker(BlockerCode.ORIGIN_FEATURE,feature,
+                    "Origin feature requires explicit acquisition/execution resolution: "+definition.name()));
         }
         for (var owner : List.of(origin.startingClass(), origin.background())) {
             if (catalog.emptyStartingEquipment(owner).isEmpty()) {
@@ -93,10 +114,19 @@ public final class CharacterCreationPipeline {
                 blockers.add(new Blocker(BlockerCode.SPELL_SELECTION, cls.ref(), "Starting spell choices require Magic System resolution"));
             }
         }
-        if (grants.values().stream().filter(rule -> rule.abilityIncrease().isPresent()).count() > 1) {
-            blockers.add(new Blocker(BlockerCode.ORDERED_GRANTS, cls.ref(), "Multiple ability-increase grants need explicit ordering"));
-        }
         return new Preview(origin, training, levels, grants, blockers);
+    }
+
+    /** Inspect a milestone from a freshly validated creation draft, not a client-supplied grant. */
+    public static FeatPreview.Result previewFeats(Campaign campaign,CharacterCatalog catalog,CharacterCreation.Draft draft,
+                                                  List<RollResult> trustedRolls,Optional<CustomProgression> progression,
+                                                  FeatPreview.Request request) {
+        var preview = preview(campaign,catalog,draft,trustedRolls,progression);
+        var training = ProficiencySystem.resolve(catalog,preview.proficiency().initial(),
+                preview.proficiency().requests(),request.baseTrainingSelections());
+        return FeatPreview.inspect(campaign,catalog,preview.featureGrants(),preview.startingLevels(),
+                preview.proficiency().base().abilities(),training,List.of(),request,
+                preview.blockers().stream().map(b -> b.code()+": "+b.reason()).toList());
     }
 
     /**
@@ -117,8 +147,8 @@ public final class CharacterCreationPipeline {
         }
         var proficiency = ProficiencySystem.resolve(catalog, preview.proficiency().initial(),
                 preview.proficiency().requests(), request.trainingSelections());
-        var grants = FeatureAdvancement.resolveGrants(preview.featureGrants(), 1, preview.proficiency().base().abilities(),
-                List.of(), request.featureSelections());
+        var grants = FeatureAdvancement.resolveGrants(campaign,catalog,preview.featureGrants(),preview.startingLevels(),preview.proficiency().base().abilities(),
+                proficiency,List.of(),request.featureSelections(),request.grantOrder());
 
         var cls = catalog.require(preview.origin().startingClass(), ClassDefinition.class);
         int hp = Math.max(1, Math.addExact(cls.hitDieSides(),
@@ -137,7 +167,7 @@ public final class CharacterCreationPipeline {
                 grants.abilities(), new HitPoints(hp, hp, 0), new CharacterProgression(1, 0),
                 new Inventory(campaign.id(), List.of()));
         var snapshot = new CharacterRuntimeSnapshot(character, resources, Optional.of(preview.startingLevels()),
-                grants.acquisitions(), proficiency, request.profile(), Optional.of(preview.origin()));
+                grants.acquisitions(), grants.proficiencies(), request.profile(), Optional.of(preview.origin()));
         return CharacterState.restore(campaign, snapshot, progression, catalog);
     }
 

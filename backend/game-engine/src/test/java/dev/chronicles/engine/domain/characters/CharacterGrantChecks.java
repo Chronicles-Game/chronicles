@@ -99,13 +99,14 @@ public final class CharacterGrantChecks {
                 legacy.classLevels(),List.of(previous)),Optional.empty(),cat);
         var key = new Milestone(fighter.ref(),6,asi);
         var before = state.runtimeSnapshot();
-        reject(() -> state.advance(5,fighter.ref(),Optional.empty(),Map.of(key,new Selection(Map.of(),Map.of(Ability.STRENGTH,2)))));
-        equal(before,state.runtimeSnapshot());
-        state.advance(5,fighter.ref(),Optional.empty(),Map.of(key,new Selection(Map.of(),Map.of(Ability.STRENGTH,1,Ability.DEXTERITY,1))));
-        equal(20,state.snapshot().abilities().strength()); equal(15,state.snapshot().abilities().dexterity());
+        state.advance(5,fighter.ref(),Optional.empty(),Map.of(key,new Selection(Map.of(),Map.of(Ability.STRENGTH,2))));
+        equal(20,state.snapshot().abilities().strength()); equal(14,state.snapshot().abilities().dexterity());
+        var split = CharacterState.restore(c,before,Optional.empty(),cat);
+        split.advance(5,fighter.ref(),Optional.empty(),Map.of(key,new Selection(Map.of(),Map.of(Ability.STRENGTH,1,Ability.DEXTERITY,1))));
+        equal(20,split.snapshot().abilities().strength()); equal(15,split.snapshot().abilities().dexterity());
         equal(6,state.level());
         equal(2,state.featureAcquisitions().size());
-        equal(Map.of(Ability.STRENGTH,1,Ability.DEXTERITY,1),state.featureAcquisitions().getLast().selection().abilityIncreases());
+        equal(Map.of(Ability.STRENGTH,2),state.featureAcquisitions().getLast().selection().abilityIncreases());
         equal(Set.of(asi),state.acquiredFeatureRefs());
     }
     public static void customChoicesValidatePrerequisitesAndPersistEachOccurrence() {

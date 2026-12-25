@@ -1248,8 +1248,9 @@ Baseline: increment 11, upstream commit `800dcee`.
 service. It reuses the existing authoritative ability generation, origin
 choices, proficiency profiles, feature acquisition and numerical resource
 projection. It does not imply a complete playable official D&D character
-creator before the Feat, Magic, Inventory and origin-effect rule systems are
-available. Existing preview APIs remain compatible.
+creator while required feat effects, Magic, Inventory and other origin effects
+remain unresolved. See [Feat System](FEAT_SYSTEM.md) for the subsequent
+CHR-03-11 foundation. Existing preview APIs remain compatible.
 
 The 2024 official origin includes a background feat; both class and
 background grant starting equipment/currency. Their unresolved mandatory
@@ -1305,14 +1306,16 @@ persist this field explicitly.
    blockers (`BlockerCode`, owner reference, human-readable reason).
    `supported()` means that required subsystem paths are supported, NOT that
    all player choices have been validated yet.
-2. Submit `Request(draft,profile,trainingSelections,featureSelections)`.
+2. Submit `Request(draft,profile,trainingSelections,featureSelections)` or
+   its extended overload with `grantOrder` for ordered feature/feat grants.
    The server supplies the fresh authorized character UUID, trusted rolled
    session results (if selected), and custom progression. It must control
    replay/idempotency, ownership, media references and persistence.
 3. `create` recomputes the preview; it rejects any blocker, unknown/missing
    training/feature choices or invalid prerequisite. It reuses the existing
-   FeatureAdvancement grant resolution for starting class/subclass features,
-   including a supported single explicit ability increase. Custom numerical
+   FeatureAdvancement grant resolution for starting class/subclass and
+   origin feat sources, including supported ability increases, training and
+   composite feats. Custom numerical
    rows must be explicitly approved for numeric-only resolution; unsupported
    numeric choice metrics or starting spellcasting block assembly. Unresolved
    origin feats, species/lineage traits and missing loadout policies remain
@@ -1495,6 +1498,11 @@ shortcuts or successfully implemented D&D mechanics:
 - Feat/feature rules: origin feats, executable species/lineage traits, complete
   class/subclass selections, feat eligibility and acquisition. Integrate with
   character creation/advancement before permitting those required paths.
+  CHR-03-11 increments 1–6 provide the source-scoped catalog, prerequisite
+  inspection, ordered acquisition, preview and trusted snapshot validation
+  for supported feat benefits; see [Feat System](FEAT_SYSTEM.md).
+  Unsupported feat effects and other origin features remain mandatory
+  blockers until the owning rule systems resolve them.
 - Inventory/equipment: starting item/currency packages, choices, ownership,
   transfers, equipment state and validated equipment-derived statistics.
 - Magic/effects: actual learned/prepared spells, spell selections, casting and

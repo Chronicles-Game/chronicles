@@ -20,8 +20,10 @@ public final class CharacterCatalog {
     private final CampaignSettings settings;
     private final OfficialProfile officialProfile;
     private final Map<UUID,CharacterDefinition> definitions;
+    private final Map<DefinitionRef,ApprovedCharacterPresentation.DisplayText> presentation;
 
-    private CharacterCatalog(Campaign campaign, OfficialProfile profile, Collection<CharacterDefinition> source) {
+    private CharacterCatalog(Campaign campaign, OfficialProfile profile, Collection<CharacterDefinition> source,
+                             Optional<ApprovedCharacterPresentation> approvedPresentation) {
         officialProfile = profile;
         campaignId = campaign.id();
         settings = campaign.settings();
@@ -32,6 +34,20 @@ public final class CharacterCatalog {
             }
         }
         definitions = Collections.unmodifiableMap(index);
+        Objects.requireNonNull(approvedPresentation,"approved presentation");
+        if (!settings.presentationProfile().equals(approvedPresentation.map(ApprovedCharacterPresentation::ref))) {
+            throw new IllegalArgumentException("Missing or unexpected presentation profile revision");
+        }
+        if (approvedPresentation.isPresent()) {
+            var bundle = approvedPresentation.orElseThrow();
+            if (!campaignId.equals(bundle.campaignId()) || !settings.rules().equals(bundle.rules())) {
+                throw new IllegalArgumentException("Character presentation scope or rules revision mismatch");
+            }
+            bundle.overrides().keySet().forEach(ref -> require(ref,CharacterDefinition.class));
+            presentation = bundle.overrides();
+        } else {
+            presentation = Map.of();
+        }
         validateReferences();
     }
 
@@ -44,6 +60,13 @@ public final class CharacterCatalog {
      * version. Never let a player or AI choose a different profile per command. */
     public static CharacterCatalog resolve(Campaign campaign, OfficialProfile profile,
                                            Optional<ApprovedCharacterContent> custom) {
+        return resolve(campaign,profile,custom,Optional.empty());
+    }
+
+    /** Presentation is independently pinned, never used for eligibility or rule lookup. */
+    public static CharacterCatalog resolve(Campaign campaign, OfficialProfile profile,
+                                           Optional<ApprovedCharacterContent> custom,
+                                           Optional<ApprovedCharacterPresentation> presentation) {
         Objects.requireNonNull(campaign,"campaign");
         Objects.requireNonNull(profile,"profile");
         Objects.requireNonNull(custom,"custom");
@@ -64,6 +87,14 @@ public final class CharacterCatalog {
             if (bundle.definitions().stream().anyMatch(d -> reserved.contains(d.ref().id()))) {
                 throw new IllegalArgumentException("Custom definition cannot replace a reserved official identity");
             }
+            Set<UUID> reservedFeatFamilies = new HashSet<>();
+            for (CharacterDefinition definition : SrdCharacterCatalog.definitions()) collectFeatFamily(definition,reservedFeatFamilies);
+            for (CharacterDefinition definition : Phb2024CharacterCatalog.definitions()) collectFeatFamily(definition,reservedFeatFamilies);
+            if (bundle.definitions().stream().filter(FeatureDefinition.class::isInstance).map(FeatureDefinition.class::cast)
+                    .anyMatch(f -> f.featRule().flatMap(FeatRule::variant)
+                            .filter(v -> reservedFeatFamilies.contains(v.familyId())).isPresent())) {
+                throw new IllegalArgumentException("Custom definition cannot extend a reserved official feat family");
+            }
             // A custom table must be valid over its complete declared range.
             for (CharacterDefinition definition : bundle.definitions()) {
                 switch (definition) {
@@ -75,7 +106,12 @@ public final class CharacterCatalog {
             }
             source.addAll(bundle.definitions());
         }
-        return new CharacterCatalog(campaign,profile,source);
+        return new CharacterCatalog(campaign,profile,source,presentation);
+    }
+
+    private static void collectFeatFamily(CharacterDefinition definition,Set<UUID> families) {
+        if (definition instanceof FeatureDefinition feature)
+            feature.featRule().flatMap(FeatRule::variant).ifPresent(v -> families.add(v.familyId()));
     }
 
     private static void validateRankCap(ClassNumericProgression progression,int cap) {
@@ -95,6 +131,11 @@ public final class CharacterCatalog {
         return definitions.values().stream().filter(type::isInstance).map(type::cast).toList();
     }
 
+    /** Same catalog identities as background and feature references; no second feat catalog. */
+    public List<FeatureDefinition> feats() {
+        return definitions(FeatureDefinition.class).stream().filter(feature -> feature.kind().isFeat()).toList();
+    }
+
     public <T extends CharacterDefinition> T require(DefinitionRef ref,Class<T> type) {
         Objects.requireNonNull(ref,"definition ref");
         CharacterDefinition definition = definitions.get(ref.id());
@@ -102,6 +143,18 @@ public final class CharacterCatalog {
             throw new IllegalArgumentException("Unknown character definition, revision or type: " + ref);
         }
         return type.cast(definition);
+    }
+
+    /** UI/narration label only; definition names and mechanical identity remain unchanged. */
+    public String displayName(DefinitionRef ref) {
+        var definition = require(ref,CharacterDefinition.class);
+        var text = presentation.get(ref);
+        return text == null ? definition.name() : text.name();
+    }
+
+    public Optional<String> displayDescription(DefinitionRef ref) {
+        require(ref,CharacterDefinition.class);
+        return Optional.ofNullable(presentation.get(ref)).flatMap(ApprovedCharacterPresentation.DisplayText::description);
     }
 
     /** Provenance is determined by the actual resolved identity, not a display name. */
@@ -183,6 +236,8 @@ public final class CharacterCatalog {
 
     private void validateReferences() {
         Set<DefinitionRef> resourcePolicyOwners = new HashSet<>();
+        Set<FeatRule.Variant> featVariants = new HashSet<>();
+        Map<UUID,FeatureKind> variantCategories = new HashMap<>();
         Set<DefinitionRef> equipmentOwners = new HashSet<>();
         Set<List<Object>> profileKeys = new HashSet<>();
         Set<DefinitionRef> trainingChoices = new HashSet<>();
@@ -221,8 +276,13 @@ public final class CharacterCatalog {
                 }
                 case SpeciesDefinition s -> validateFeatures(s.traitRefs(),FeatureKind.SPECIES_TRAIT);
                 case LineageDefinition l -> {
-                    require(l.parentSpecies(),SpeciesDefinition.class);
+                    var parent = require(l.parentSpecies(),SpeciesDefinition.class);
                     validateFeatures(l.declaredFeatureRefs(),FeatureKind.SPECIES_TRAIT);
+                    for (var ref : l.declaredFeatureRefs()) {
+                        if (parent.traitRefs().contains(ref) && require(ref,FeatureDefinition.class).grantRule()
+                                .flatMap(FeatureGrantRule::featGrant).isPresent())
+                            throw new IllegalArgumentException("Lineage duplicates a species feat-grant trait");
+                    }
                 }
                 case BackgroundDefinition b -> {
                     b.fixedSkills().forEach(ref -> require(ref,SkillDefinition.class));
@@ -230,13 +290,29 @@ public final class CharacterCatalog {
                 }
                 case SkillDefinition ignored -> { }
                 case LanguageDefinition ignored -> { }
-                case FeatureDefinition feature -> feature.grantRule().ifPresent(rule -> {
-                    for (var group : rule.groups()) {
-                        for (var option : group.options()) {
-                            option.prerequisite().requiredFeatures().forEach(ref -> require(ref,FeatureDefinition.class));
+                case FeatureDefinition feature -> {
+                    feature.featRule().ifPresent(rule -> {
+                        rule.validate(this,feature.ref());
+                        rule.variant().ifPresent(variant -> {
+                            if (!featVariants.add(variant))
+                                throw new IllegalArgumentException("Duplicate feat family variant");
+                            FeatureKind previous = variantCategories.putIfAbsent(variant.familyId(),feature.kind());
+                            if (previous != null && previous != feature.kind())
+                                throw new IllegalArgumentException("Inconsistent feat family category");
+                        });
+                    });
+                    feature.grantRule().ifPresent(rule -> {
+                        rule.featGrant().flatMap(FeatureGrantRule.FeatGrant::fixedFeat).ifPresent(ref ->
+                                validateFeatures(Set.of(ref),FeatureKind.ORIGIN_FEAT));
+                        if (rule.featGrant().isPresent() && trainingProfile(feature.ref(),TrainingProfile.Phase.FEATURE).isPresent())
+                            throw new IllegalArgumentException("Feat selection milestone cannot silently grant separate training");
+                        for (var group : rule.groups()) {
+                            for (var option : group.options()) {
+                                option.prerequisite().requiredFeatures().forEach(ref -> require(ref,FeatureDefinition.class));
+                            }
                         }
-                    }
-                });
+                    });
+                }
                 case MulticlassSlotsDefinition ignored -> { }
                 case TrainingDefinition training -> training.validate(this);
                 case EmptyStartingEquipment policy -> {
@@ -269,6 +345,13 @@ public final class CharacterCatalog {
                     for (var choice : profile.choices()) if (!trainingChoices.add(choice.ref()))
                         throw new IllegalArgumentException("Duplicate catalog training choice identity");
                     profile.validate(this);
+                    if (profile.phase()==TrainingProfile.Phase.FEATURE) {
+                        var owner = require(profile.owner(),FeatureDefinition.class);
+                        if (owner.kind().isFeat() && owner.featRule().flatMap(FeatRule::benefit)
+                                .flatMap(FeatBenefit::trainingBenefit).map(FeatBenefit.Training::profile)
+                                .filter(profile.ref()::equals).isEmpty())
+                            throw new IllegalArgumentException("Feat training profile is not referenced by its benefit");
+                    }
                 }
             }
         }

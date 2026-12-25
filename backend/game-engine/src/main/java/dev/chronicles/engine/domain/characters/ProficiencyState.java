@@ -11,8 +11,11 @@ public record ProficiencyState(List<Grant> grants) {
     public record Source(Phase phase,DefinitionRef owner,Optional<Milestone> milestone) {
         public Source {
             Objects.requireNonNull(phase); Objects.requireNonNull(owner); Objects.requireNonNull(milestone);
-            if (milestone.isPresent() && (phase!=Phase.FEATURE || !owner.equals(milestone.get().feature())))
+            if (milestone.isPresent() && phase!=Phase.FEATURE)
                 throw new IllegalArgumentException("Invalid feature training source");
+        }
+        public static Source feat(Milestone milestone,DefinitionRef feat) {
+            return new Source(Phase.FEATURE,feat,Optional.of(milestone));
         }
         public static Source feature(Milestone milestone) {
             return new Source(Phase.FEATURE,milestone.feature(),Optional.of(milestone));
@@ -87,7 +90,10 @@ public record ProficiencyState(List<Grant> grants) {
         Set<Key> seen = new HashSet<>();
         for (Grant grant : grants) {
             validateTarget(catalog,grant.target(),grant.rank());
-            catalog.require(grant.source().owner(),TrainingProfile.ownerType(grant.source().phase()));
+            var owner = catalog.require(grant.source().owner(),TrainingProfile.ownerType(grant.source().phase()));
+            if (grant.source().milestone().isPresent() && !grant.source().owner().equals(grant.source().milestone().get().feature())
+                    && !(owner instanceof FeatureDefinition f && f.kind().isFeat()))
+                throw new IllegalArgumentException("Training source mismatches milestone");
             if (!seen.add(new Key(grant.target(),grant.source()))) throw new IllegalArgumentException("Duplicate source grant");
             if (grant.rank()==ProficiencyRank.EXPERTISE && grants.stream().noneMatch(g ->
                     g.target().equals(grant.target()) && g.rank()==ProficiencyRank.PROFICIENT))
@@ -108,7 +114,12 @@ public record ProficiencyState(List<Grant> grants) {
                 throw new IllegalArgumentException("Multiclass training source not allocated");
             if (source.phase()==Phase.FEATURE) {
                 var feature = catalog.require(source.owner(),FeatureDefinition.class);
-                if (feature.kind()==FeatureKind.CLASS_FEATURE || feature.kind()==FeatureKind.SUBCLASS_FEATURE) {
+                if (feature.kind().isFeat()) {
+                    var milestone = source.milestone().orElseThrow(() -> new IllegalArgumentException("Missing feat training milestone"));
+                    if (acquisitions.stream().noneMatch(a -> a.milestone().equals(milestone)
+                            && a.selection().selectedFeat().filter(source.owner()::equals).isPresent()))
+                        throw new IllegalArgumentException("Unacquired feat training");
+                } else if (feature.kind()==FeatureKind.CLASS_FEATURE || feature.kind()==FeatureKind.SUBCLASS_FEATURE) {
                     var milestone = source.milestone().orElseThrow(() -> new IllegalArgumentException("Missing training milestone"));
                     if (acquisitions.stream().noneMatch(a -> a.milestone().equals(milestone))) {
                         // Initial features are validated against the starting class/subclass schedule.

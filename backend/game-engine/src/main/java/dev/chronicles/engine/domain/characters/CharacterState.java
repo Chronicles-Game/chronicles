@@ -89,7 +89,7 @@ public final class CharacterState {
         CharacterState state = new CharacterState(snapshot.character(),
                 ProgressionRules.resolve(campaign.settings(),customProgression),snapshot.resources(),snapshot.profile());
         state.resources.requireManagedCapacities(CharacterCapacity.managedResources(campaign,catalog,levels,state.abilities));
-        FeatureAdvancement.validateSaved(catalog,levels,snapshot.featureAcquisitions());
+        FeatureAdvancement.validateSaved(catalog,levels,snapshot.featureAcquisitions(),snapshot.origin(),snapshot.proficiencies());
         snapshot.proficiencies().validateRuntime(catalog,levels,snapshot.featureAcquisitions());
         snapshot.origin().ifPresent(value -> value.validateRuntime(catalog, levels,
                 snapshot.proficiencies(), snapshot.featureAcquisitions()));
@@ -116,8 +116,21 @@ public final class CharacterState {
         return featureAcquisitions.stream().map(a -> a.milestone().feature()).collect(Collectors.toUnmodifiableSet());
     }
 
+    public Set<DefinitionRef> acquiredFeatRefs() {
+        return catalog==null ? Set.of() : FeatAcquisitionService.acquiredFeatRefs(catalog,featureAcquisitions);
+    }
+
     public List<FeatureAcquisition> featureAcquisitions() { return featureAcquisitions; }
     public ProficiencyState proficiencies() { return proficiencies; }
+
+    /** Inspect requirements against the actual current state; not a feat award.
+     * Creation/advancement separately resolves the authorized grant and all choices/effects.
+     */
+    public FeatEligibility.Assessment previewFeatRequirements(DefinitionRef featRef) {
+        ClassLevels current = classLevels.orElseThrow(() -> new IllegalArgumentException("Missing trusted class allocation"));
+        return FeatEligibility.inspect(campaign,catalog,featRef,
+                new FeatEligibility.Context(current,abilities,proficiencies,FeatAcquisitionService.allRefs(catalog,featureAcquisitions)));
+    }
 
     /** Read-only view: no level, resources, features or HP are changed. */
     public FeatureAdvancement.Preview previewAdvancement(DefinitionRef targetClass,Optional<DefinitionRef> subclass) {
@@ -132,6 +145,18 @@ public final class CharacterState {
         return preview;
     }
 
+    /** Candidate inspection for a specific authorized milestone at the proposed next level.
+     * Does not advance or reserve a feat. Recompute all choices on the actual command.
+     */
+    public FeatPreview.Result previewFeats(int expectedLevel,DefinitionRef targetClass,Optional<DefinitionRef> subclass,
+                                          FeatPreview.Request request) {
+        if (expectedLevel != level) throw new IllegalArgumentException("Stale level-up request");
+        var preview = previewAdvancement(targetClass,subclass);
+        var training = ProficiencySystem.resolve(catalog,proficiencies,preview.trainingRequests(),request.baseTrainingSelections());
+        return FeatPreview.inspect(campaign,catalog,preview.grants(),preview.plan().nextLevels(),abilities,training,
+                featureAcquisitions,request,preview.blockers());
+    }
+
     /** Authoritative command: recompute the plan and resolve all supported selections before mutation. */
     public void advance(int expectedLevel,DefinitionRef targetClass,Optional<DefinitionRef> subclass,
                         Map<Milestone,Selection> selections) {
@@ -140,10 +165,20 @@ public final class CharacterState {
 
     public void advance(int expectedLevel,DefinitionRef targetClass,Optional<DefinitionRef> subclass,
                         Map<Milestone,Selection> selections,Map<DefinitionRef,List<DefinitionRef>> trainingChoices) {
+        advance(expectedLevel,targetClass,subclass,selections,trainingChoices,List.of());
+    }
+
+    /** Explicit order for multiple order-sensitive grants; the engine validates the exact permutation. */
+    public void advance(int expectedLevel,DefinitionRef targetClass,Optional<DefinitionRef> subclass,
+                        Map<Milestone,Selection> selections,Map<DefinitionRef,List<DefinitionRef>> trainingChoices,
+                        List<Milestone> grantOrder) {
         if (expectedLevel != level) throw new IllegalArgumentException("Stale level-up request");
         var preview = previewAdvancement(targetClass,subclass);
-        var resolved = FeatureAdvancement.resolve(preview,abilities,featureAcquisitions,selections);
-        var nextTraining = ProficiencySystem.resolve(catalog,proficiencies,preview.trainingRequests(),trainingChoices);
+        if (!preview.blockers().isEmpty()) throw new IllegalArgumentException(String.join("; ",preview.blockers()));
+        var baseTraining = ProficiencySystem.resolve(catalog,proficiencies,preview.trainingRequests(),trainingChoices);
+        var resolved = FeatureAdvancement.resolve(campaign,catalog,preview,abilities,baseTraining,featureAcquisitions,selections,grantOrder);
+        var nextTraining = resolved.proficiencies();
+        FeatureAdvancement.validateSaved(catalog,preview.plan().nextLevels(),resolved.acquisitions(),origin,nextTraining);
         nextTraining.validateRuntime(catalog,preview.plan().nextLevels(),resolved.acquisitions());
         commitAdvancement(preview.plan(),resolved.abilities(),resolved.acquisitions(),nextTraining);
     }

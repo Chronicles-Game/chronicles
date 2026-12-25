@@ -48,7 +48,7 @@ public final class ProficiencySystem {
             if (def.kind()==FeatureKind.CLASS_FEATURE || def.kind()==FeatureKind.SUBCLASS_FEATURE) {
                 DefinitionRef owner = def.kind()==FeatureKind.CLASS_FEATURE ? cls.ref() : draft.subclass().orElseThrow();
                 featureRequest(catalog,new Milestone(owner,1,feature)).ifPresent(requests::add);
-            } else optional(catalog,feature,Phase.FEATURE,requests);
+            } else if (!def.kind().isFeat()) optional(catalog,feature,Phase.FEATURE,requests);
         }
         return new CreationPreview(base,ProficiencyState.empty().withGrants(catalog,grants),requests);
     }
@@ -79,8 +79,26 @@ public final class ProficiencySystem {
     }
 
     private record Pending(Request request,TrainingProfile.Choice choice) {}
+    record NextChoice(DefinitionRef group,ProficiencyRank rank,int count,Set<DefinitionRef> eligible) {
+        NextChoice { eligible = Set.copyOf(eligible); }
+    }
+    private record Resolution(ProficiencyState state,Optional<NextChoice> next) {}
+
     static ProficiencyState resolve(CharacterCatalog catalog,ProficiencyState current,List<Request> requests,
                                      Map<DefinitionRef,List<DefinitionRef>> selections) {
+        return resolveChoices(catalog,current,requests,selections,false).state();
+    }
+
+    /** The first incomplete group, after applying fixed grants and the exact submitted prefix.
+     * Empty means the supplied selections have been fully validated by the normal resolver.
+     */
+    static Optional<NextChoice> previewChoices(CharacterCatalog catalog,ProficiencyState current,Request request,
+                                               Map<DefinitionRef,List<DefinitionRef>> selections) {
+        return resolveChoices(catalog,current,List.of(request),selections,true).next();
+    }
+
+    private static Resolution resolveChoices(CharacterCatalog catalog,ProficiencyState current,List<Request> requests,
+                                             Map<DefinitionRef,List<DefinitionRef>> selections,boolean partial) {
         current.validate(catalog);
         selections = Map.copyOf(selections);
         Set<DefinitionRef> expected = new HashSet<>();
@@ -100,22 +118,33 @@ public final class ProficiencySystem {
                 choices.add(new Pending(request,choice));
             }
         }
-        if (!expected.equals(selections.keySet())) throw new IllegalArgumentException("Missing or unexpected training selections");
+        if (partial ? !expected.containsAll(selections.keySet()) : !expected.equals(selections.keySet())) throw new IllegalArgumentException("Missing or unexpected training selections");
         var result = current.withGrants(catalog,fixed);
         // All new ordinary training must be acquired before Expertise is resolved.
         choices.sort(Comparator.comparing(p -> p.choice().rank()));
         boolean appliedFixedExpertise = false;
+        int processed = 0;
         for (Pending pending : choices) {
             var choice = pending.choice();
             if (choice.rank()==EXPERTISE && !appliedFixedExpertise) {
                 result = result.withGrants(catalog,expertise); appliedFixedExpertise = true;
             }
+            // A ledger source cannot grant the same target twice, even at different ranks.
+            var eligible = new HashSet<>(choice.eligible(catalog,result));
+            result.grants().stream().filter(g -> g.source().equals(pending.request().source()))
+                    .forEach(g -> eligible.remove(g.target()));
+            if (!selections.containsKey(choice.ref())) {
+                if (!partial) throw new IllegalArgumentException("Missing training selection");
+                if (processed != selections.size()) throw new IllegalArgumentException("Training choices must follow group order");
+                return new Resolution(result,Optional.of(new NextChoice(choice.ref(),choice.rank(),choice.count(),eligible)));
+            }
+            processed++;
             var selected = List.copyOf(selections.get(choice.ref()));
             if (selected.size()!=choice.count() || new HashSet<>(selected).size()!=selected.size()
-                    || !choice.eligible(catalog,result).containsAll(selected))
+                    || !eligible.containsAll(selected))
                 throw new IllegalArgumentException("Unavailable or duplicate training choice: "+choice.ref());
             result = result.withGrants(catalog,selected.stream().map(t -> new Grant(t,choice.rank(),pending.request().source())).toList());
         }
-        return appliedFixedExpertise ? result : result.withGrants(catalog,expertise);
+        return new Resolution(appliedFixedExpertise ? result : result.withGrants(catalog,expertise),Optional.empty());
     }
 }
